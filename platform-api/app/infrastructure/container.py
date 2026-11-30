@@ -141,6 +141,7 @@ from app.use_cases.tenancy.register_school import RegisterSchool
 from app.use_cases.tenancy.school_bootstrap import GetSchoolBootstrap
 from app.use_cases.tenancy.school_time import TenantSchoolTime
 from app.use_cases.tenancy.verify_school_email import ResendVerification, VerifySchoolEmail
+from app.use_cases.tutoring.teachers import TeacherTutoring
 from app.use_cases.tutoring.tutor import AiTutor
 from app.use_cases.tutoring.videos import VideoGuides
 
@@ -207,6 +208,7 @@ class UseCases:
     library: Library
     tutor: AiTutor
     video_guides: VideoGuides
+    teacher_tutoring: TeacherTutoring
     consent_slips: ConsentSlips
     letterheads: Letterheads
     find_platform_user_id: FindPlatformUserId
@@ -635,6 +637,7 @@ def build_container(
             uow_factory=uow, clock=clock, school_time=school_time, model=model, guides=guides
         ),
         video_guides=guides,
+        teacher_tutoring=TeacherTutoring(uow_factory=uow, clock=clock),
         consent_slips=ConsentSlips(uow_factory=uow, clock=clock),
         find_platform_user_id=FindPlatformUserId(uow_factory=uow),
         student_registers=StudentRegisters(uow_factory=uow, clock=clock, school_time=school_time),

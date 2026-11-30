@@ -74,6 +74,8 @@ TENANT_SCOPED_TABLES: tuple[str, ...] = (
     "tutor_questions",
     "tutor_mastery",
     "tutor_usage",
+    "tutor_profiles",
+    "tutor_bookings",
     "library_settings",
     "library_books",
     "library_copies",

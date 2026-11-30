@@ -711,3 +711,25 @@ use it for themselves; parents for their own child, if the school allows it.
   shared by every school for 30 days per grade, subject and topic. With no results, the learner
   gets search phrases instead.
 - Practice answers are marked by the server, not the model. Turns are append-only.
+
+## Teacher tutoring
+
+Needs the `tutoring.teachers` platform flag (off by default). Fees are recorded per booking
+(the profile's hourly fee, pro-rated) and settled with the school; no payment is taken here.
+
+| Method | Path | Who and what |
+|---|---|---|
+| GET, PUT | `/api/v1/tutor/profile/me` | `tutoring:offer` (teaching staff): my tutor profile (subjects, specialisations, hourly fee in kobo, in person or online). New profiles, and profiles changed after a takedown, wait for review |
+| PUT | `/api/v1/tutor/profile/me/availability` | Pause or resume taking bookings |
+| GET | `/api/v1/tutor/teachers?status&subject_id` | Families (`tutoring:book`) see listed tutors with ratings; `tutor:manage` sees every profile |
+| POST | `/api/v1/tutor/teachers/{user_id}/review` | `tutor:manage`: list a profile, or take it down with a reason (never your own) |
+| GET | `/api/v1/tutor/teachers/recommended?subject_id&topic&learner_id` | Up to five teachers for the learner, subject and topic, ranked, each with reasons: teaches the class or level, matching specialisations, effectiveness from approved results over the last three terms, ratings (three or more), taking bookings |
+| POST | `/api/v1/tutor/bookings` | Students for themselves, parents for their own child: 30 to 180 minutes in steps of 15, 1 hour to 60 days ahead, at most 10 waiting requests per learner |
+| GET | `/api/v1/tutor/bookings?as_tutor&learner_id&status` | My sessions as a tutor, or the learner's (a parent sees all their children's) |
+| POST | `/api/v1/tutor/bookings/{id}/decision` | The tutor accepts or declines (with a reason); an overlap with an accepted session answers 409 `tutor_double_booked` |
+| POST | `/api/v1/tutor/bookings/{id}/cancel` | Either side, before the start |
+| POST | `/api/v1/tutor/bookings/{id}/finish` | The tutor, after the start: attended or missed |
+| POST | `/api/v1/tutor/bookings/{id}/rating` | The family, once: 1 to 5 stars with an optional review |
+
+- Every step notifies the other side. The worker expires requests not answered by their start
+  time and reminds the tutor and the family a day before an accepted session.

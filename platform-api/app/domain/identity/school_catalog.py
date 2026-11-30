@@ -262,6 +262,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "timetable:read",
                 "tutor:manage",
                 "tutor:progress",
+                "tutoring:offer",
                 "users:read",
             }
         ),
@@ -327,6 +328,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "timetable:read",
                 "tutor:manage",
                 "tutor:progress",
+                "tutoring:offer",
                 "users:read",
             }
         ),
@@ -387,6 +389,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "timetable:manage",
                 "timetable:read",
                 "tutor:progress",
+                "tutoring:offer",
                 "users:read",
             }
         ),
@@ -416,6 +419,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "students:update",
                 "subjects:read",
                 "tutor:progress",
+                "tutoring:offer",
                 "users:read",
             }
         ),
@@ -495,6 +499,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "timetable:read",
                 "transport:read",
                 "tutor:progress",
+                "tutoring:offer",
             }
         ),
         SchoolRole.SUBJECT_TEACHER: _P(
@@ -530,6 +535,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "timetable:read",
                 "transport:read",
                 "tutor:progress",
+                "tutoring:offer",
             }
         ),
         SchoolRole.ADMINISTRATIVE_STAFF: _P(
@@ -582,6 +588,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "results:read",
                 "student_attendance:read",
                 "timetable:read",
+                "tutoring:book",
                 "transport:read",
             }
         ),
@@ -607,6 +614,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "results:read",
                 "student_attendance:read",
                 "timetable:read",
+                "tutoring:book",
                 "transport:read",
             }
         ),

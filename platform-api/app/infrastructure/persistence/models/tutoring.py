@@ -21,7 +21,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -209,4 +209,108 @@ class VideoGuideRow(Base):
     __table_args__ = (
         CheckConstraint("jsonb_typeof(picks) = 'array'", name="picks_array"),
         CheckConstraint("jsonb_array_length(picks) <= 5", name="at_most_five"),
+    )
+
+
+class TutorProfileRow(Base):
+    """A teacher's offer to tutor. Families see it only once a leader lists it."""
+
+    __tablename__ = "tutor_profiles"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    headline: Mapped[str] = mapped_column(String(120))
+    bio: Mapped[str] = mapped_column(Text)
+    specialisations: Mapped[list[str]] = mapped_column(ARRAY(String(60)))
+    subject_ids: Mapped[list[UUID]] = mapped_column(ARRAY(PgUUID(as_uuid=True)))
+    levels: Mapped[list[str]] = mapped_column(ARRAY(String(16)))
+    modes: Mapped[list[str]] = mapped_column(ARRAY(String(12)))
+    fee_minor: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3))
+    status: Mapped[str] = mapped_column(String(8))
+    reviewed_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_note: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        _user_fk("user_id", "fk_tutor_profiles_user"),
+        _user_fk("reviewed_by", "fk_tutor_profiles_reviewer", "RESTRICT"),
+        CheckConstraint(
+            "status IN ('pending', 'listed', 'paused', 'removed')", name="status_known"
+        ),
+        CheckConstraint("fee_minor BETWEEN 0 AND 10000000", name="fee_range"),
+        CheckConstraint("cardinality(subject_ids) BETWEEN 1 AND 15", name="subject_count"),
+        CheckConstraint("cardinality(specialisations) <= 10", name="specialisation_count"),
+        CheckConstraint(
+            "levels <@ ARRAY['nursery', 'primary', 'secondary']::varchar[] "
+            "AND cardinality(levels) >= 1",
+            name="levels_known",
+        ),
+        CheckConstraint(
+            "modes <@ ARRAY['in_person', 'online']::varchar[] AND cardinality(modes) >= 1",
+            name="modes_known",
+        ),
+        Index("ix_tutor_profiles_status", "tenant_id", "status"),
+    )
+
+
+class TutorBookingRow(Base):
+    """A requested tutoring session. Accepted bookings of one tutor never overlap (an exclusion
+    constraint added by migration 0029)."""
+
+    __tablename__ = "tutor_bookings"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    tutor_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    learner_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    requested_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    subject_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    topic: Mapped[str] = mapped_column(String(160))
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    minutes: Mapped[int] = mapped_column(SmallInteger)
+    location: Mapped[str] = mapped_column(String(12))
+    note: Mapped[str] = mapped_column(String(500))
+    fee_minor: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3))
+    status: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decline_reason: Mapped[str | None] = mapped_column(String(300))
+    cancelled_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rating: Mapped[int | None] = mapped_column(SmallInteger)
+    review: Mapped[str | None] = mapped_column(String(500))
+    rated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminded: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "tutor_id"],
+            ["tutor_profiles.tenant_id", "tutor_profiles.user_id"],
+            name="fk_tutor_bookings_profile",
+            ondelete="RESTRICT",
+        ),
+        _user_fk("learner_id", "fk_tutor_bookings_learner"),
+        _user_fk("requested_by", "fk_tutor_bookings_requested_by"),
+        _user_fk("cancelled_by", "fk_tutor_bookings_cancelled_by", "RESTRICT"),
+        CheckConstraint(
+            "status IN ('requested', 'accepted', 'declined', 'cancelled', 'expired', "
+            "'completed', 'no_show')",
+            name="status_known",
+        ),
+        CheckConstraint("location IN ('in_person', 'online')", name="location_known"),
+        CheckConstraint("minutes BETWEEN 30 AND 180", name="minutes_range"),
+        CheckConstraint("ends_at = starts_at + make_interval(mins => minutes)", name="ends_match"),
+        CheckConstraint("fee_minor >= 0", name="fee_positive"),
+        CheckConstraint(
+            "rating IS NULL OR (rating BETWEEN 1 AND 5 AND status = 'completed')",
+            name="rating_after_completion",
+        ),
+        Index("ix_tutor_bookings_tutor", "tenant_id", "tutor_id", "starts_at"),
+        Index("ix_tutor_bookings_learner", "tenant_id", "learner_id", "starts_at"),
+        Index("ix_tutor_bookings_open", "tenant_id", "status", "starts_at"),
     )

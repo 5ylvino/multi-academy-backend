@@ -5,12 +5,12 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Select, delete, exists, select, tuple_, update
+from sqlalchemy import Select, delete, exists, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.assessment.gradebook import Mark, ScoreSheet, SheetStatus
-from app.domain.assessment.repositories import Comments, StoredReportCard
+from app.domain.assessment.repositories import Comments, SheetAverage, StoredReportCard
 from app.domain.assessment.results import ReleaseStatus, ResultRelease
 from app.domain.assessment.scheme import Band, Component, ComponentKind
 from app.infrastructure.persistence.models.academics import SchoolClassRow, TermRow
@@ -527,3 +527,63 @@ class SqlAssessmentRepository:
             )
         )
         return [_card(r[0], r[1]) for r in rows.all()]
+
+    async def sheet_averages(self, term_ids: list[UUID]) -> list[SheetAverage]:
+        if not term_ids:
+            return []
+        # Per student totals, only over the approved sheets of these terms.
+        totals = (
+            select(
+                SheetRow.id.label("sheet_id"),
+                SheetRow.term_id.label("term_id"),
+                SheetRow.class_id.label("class_id"),
+                SheetRow.subject_id.label("subject_id"),
+                SheetRow.submitted_by.label("submitted_by"),
+                func.sum(MarkRow.score).label("total"),
+            )
+            .join(
+                MarkRow,
+                (MarkRow.tenant_id == SheetRow.tenant_id) & (MarkRow.sheet_id == SheetRow.id),
+            )
+            .where(
+                SheetRow.tenant_id == self._tid,
+                SheetRow.status == SheetStatus.APPROVED.value,
+                SheetRow.term_id.in_(term_ids),
+            )
+            .group_by(
+                SheetRow.id,
+                SheetRow.term_id,
+                SheetRow.class_id,
+                SheetRow.subject_id,
+                SheetRow.submitted_by,
+                MarkRow.student_id,
+            )
+            .subquery()
+        )
+        rows = await self._s.execute(
+            select(
+                totals.c.term_id,
+                totals.c.class_id,
+                totals.c.subject_id,
+                totals.c.submitted_by,
+                func.avg(totals.c.total),
+                func.count(),
+            ).group_by(
+                totals.c.sheet_id,
+                totals.c.term_id,
+                totals.c.class_id,
+                totals.c.subject_id,
+                totals.c.submitted_by,
+            )
+        )
+        return [
+            SheetAverage(
+                term_id=r[0],
+                class_id=r[1],
+                subject_id=r[2],
+                submitted_by=r[3],
+                average=round(float(r[4]), 2),
+                students=int(r[5]),
+            )
+            for r in rows
+        ]

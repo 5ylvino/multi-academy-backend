@@ -76,7 +76,11 @@ async def may_view(uow: UnitOfWork, actor: Principal, learner_id: UUID) -> bool:
     return True
 
 
-async def learner_context(uow: UnitOfWork, learner_id: UUID) -> Learner:
+async def learner_context(
+    uow: UnitOfWork, learner_id: UUID, *, require_tutor: bool = True
+) -> Learner:
+    """The learner's class, level and subjects. ``require_tutor`` also checks the section has the
+    AI tutor on (recommending human tutors doesn't need it)."""
     user = await uow.users.get(learner_id)
     if user is None or SchoolRole.STUDENT.value not in user.roles:
         raise NotFound("Student not found.")
@@ -89,7 +93,8 @@ async def learner_context(uow: UnitOfWork, learner_id: UUID) -> Learner:
     cls = await uow.academics.get_class(class_id)
     if cls is None:
         raise Conflict("You haven't been put in a class yet.", code="not_in_class")
-    await require_feature(uow, cls.school_level, SectionFeature.AI_TUTOR)
+    if require_tutor:
+        await require_feature(uow, cls.school_level, SectionFeature.AI_TUTOR)
     subjects: dict[UUID, str] = {}
     for sid in sorted(cls.subject_ids):
         subject = await uow.academics.get_subject(sid)

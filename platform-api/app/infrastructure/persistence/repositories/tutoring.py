@@ -5,11 +5,12 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.shared.errors import ValidationFailed
+from app.domain.shared.errors import Conflict, ValidationFailed
 from app.domain.shared.value_objects import Page
 from app.domain.tutoring.limits import DailyUsage, TutorSettings
 from app.domain.tutoring.mastery import Mastery
@@ -22,9 +23,18 @@ from app.domain.tutoring.sessions import (
     TutorSession,
 )
 from app.domain.tutoring.topics import TopicRef
+from app.domain.tutoring.tutors import (
+    Booking,
+    BookingStatus,
+    ProfileStatus,
+    TutorProfile,
+    Where,
+)
 from app.domain.tutoring.videos import Purpose, VideoGuide, VideoPick
 from app.infrastructure.persistence.models.tutoring import (
+    TutorBookingRow,
     TutorMasteryRow,
+    TutorProfileRow,
     TutorQuestionRow,
     TutorSessionRow,
     TutorSettingsRow,
@@ -82,6 +92,72 @@ def _question(r: TutorQuestionRow) -> PracticeQuestion:
         correct=r.correct,
         answered_at=r.answered_at,
     )
+
+
+_DOUBLE_BOOKED = "The teacher already has a session at that time. Choose another time."
+
+
+def _profile(r: TutorProfileRow) -> TutorProfile:
+    return TutorProfile(
+        tenant_id=r.tenant_id,
+        user_id=r.user_id,
+        headline=r.headline,
+        bio=r.bio,
+        specialisations=tuple(r.specialisations),
+        subject_ids=frozenset(r.subject_ids),
+        levels=frozenset(r.levels),
+        fee_minor=r.fee_minor,
+        currency=r.currency,
+        modes=frozenset(Where(m) for m in r.modes),
+        status=ProfileStatus(r.status),
+        reviewed_by=r.reviewed_by,
+        reviewed_at=r.reviewed_at,
+        review_note=r.review_note,
+        created_at=r.created_at,
+        updated_at=r.updated_at,
+    )
+
+
+def _booking(r: TutorBookingRow) -> Booking:
+    return Booking(
+        id=r.id,
+        tenant_id=r.tenant_id,
+        tutor_id=r.tutor_id,
+        learner_id=r.learner_id,
+        requested_by=r.requested_by,
+        subject_id=r.subject_id,
+        topic=r.topic,
+        starts_at=r.starts_at,
+        minutes=r.minutes,
+        where=Where(r.location),
+        note=r.note,
+        fee_minor=r.fee_minor,
+        currency=r.currency,
+        status=BookingStatus(r.status),
+        created_at=r.created_at,
+        decided_at=r.decided_at,
+        decline_reason=r.decline_reason,
+        cancelled_by=r.cancelled_by,
+        finished_at=r.finished_at,
+        rating=r.rating,
+        review=r.review,
+        rated_at=r.rated_at,
+        reminded=r.reminded,
+    )
+
+
+def _booking_values(b: Booking) -> dict[str, Any]:
+    return {
+        "status": b.status.value,
+        "decided_at": b.decided_at,
+        "decline_reason": b.decline_reason,
+        "cancelled_by": b.cancelled_by,
+        "finished_at": b.finished_at,
+        "rating": b.rating,
+        "review": b.review,
+        "rated_at": b.rated_at,
+        "reminded": b.reminded,
+    }
 
 
 def _mastery(r: TutorMasteryRow) -> Mastery:
@@ -383,6 +459,181 @@ class SqlTutoringRepository:
             )
         ).one()
         return int(row[0]), int(row[1]), int(row[2]), int(row[3])
+
+    # ---- teacher tutors ------------------------------------------------------------------------
+
+    async def get_profile(self, user_id: UUID, *, for_update: bool = False) -> TutorProfile | None:
+        stmt = select(TutorProfileRow).where(
+            TutorProfileRow.tenant_id == self._tid, TutorProfileRow.user_id == user_id
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        row = await self._s.scalar(stmt)
+        return _profile(row) if row else None
+
+    async def save_profile(self, profile: TutorProfile) -> None:
+        values: dict[str, Any] = {
+            "headline": profile.headline,
+            "bio": profile.bio,
+            "specialisations": list(profile.specialisations),
+            "subject_ids": sorted(profile.subject_ids),
+            "levels": sorted(profile.levels),
+            "modes": sorted(m.value for m in profile.modes),
+            "fee_minor": profile.fee_minor,
+            "currency": profile.currency,
+            "status": profile.status.value,
+            "reviewed_by": profile.reviewed_by,
+            "reviewed_at": profile.reviewed_at,
+            "review_note": profile.review_note,
+            "updated_at": profile.updated_at,
+        }
+        stmt = insert(TutorProfileRow).values(
+            tenant_id=self._tid, user_id=profile.user_id, created_at=profile.created_at, **values
+        )
+        await self._s.execute(
+            stmt.on_conflict_do_update(index_elements=["tenant_id", "user_id"], set_=values)
+        )
+
+    async def profiles(
+        self, *, statuses: set[ProfileStatus] | None, subject_id: UUID | None = None
+    ) -> list[TutorProfile]:
+        t = TutorProfileRow
+        stmt = select(t).where(t.tenant_id == self._tid)
+        if statuses is not None:
+            stmt = stmt.where(t.status.in_(sorted(s.value for s in statuses)))
+        if subject_id is not None:
+            stmt = stmt.where(t.subject_ids.contains([subject_id]))
+        rows = await self._s.scalars(stmt.order_by(t.updated_at.desc(), t.user_id))
+        return [_profile(r) for r in rows]
+
+    async def add_booking(self, booking: Booking) -> None:
+        self._s.add(
+            TutorBookingRow(
+                tenant_id=self._tid,
+                id=booking.id,
+                tutor_id=booking.tutor_id,
+                learner_id=booking.learner_id,
+                requested_by=booking.requested_by,
+                subject_id=booking.subject_id,
+                topic=booking.topic,
+                starts_at=booking.starts_at,
+                ends_at=booking.ends_at,
+                minutes=booking.minutes,
+                location=booking.where.value,
+                note=booking.note,
+                fee_minor=booking.fee_minor,
+                currency=booking.currency,
+                created_at=booking.created_at,
+                **_booking_values(booking),
+            )
+        )
+        try:
+            await self._s.flush()
+        except IntegrityError as exc:
+            raise Conflict(_DOUBLE_BOOKED, code="tutor_double_booked") from exc
+
+    async def get_booking(self, booking_id: UUID, *, for_update: bool = False) -> Booking | None:
+        stmt = select(TutorBookingRow).where(
+            TutorBookingRow.tenant_id == self._tid, TutorBookingRow.id == booking_id
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        row = await self._s.scalar(stmt)
+        return _booking(row) if row else None
+
+    async def save_booking(self, booking: Booking) -> None:
+        b = TutorBookingRow
+        try:
+            await self._s.execute(
+                update(b)
+                .where(b.tenant_id == booking.tenant_id, b.id == booking.id)
+                .values(**_booking_values(booking))
+            )
+        except IntegrityError as exc:
+            raise Conflict(_DOUBLE_BOOKED, code="tutor_double_booked") from exc
+
+    async def bookings(
+        self,
+        *,
+        tutor_id: UUID | None = None,
+        learner_ids: set[UUID] | None = None,
+        statuses: set[BookingStatus] | None = None,
+        cursor: str | None,
+        limit: int,
+    ) -> Page[Booking]:
+        b = TutorBookingRow
+        stmt = select(b).where(b.tenant_id == self._tid)
+        if tutor_id is not None:
+            stmt = stmt.where(b.tutor_id == tutor_id)
+        if learner_ids is not None:
+            if not learner_ids:
+                return Page(items=[], next_cursor=None)
+            stmt = stmt.where(b.learner_id.in_(sorted(learner_ids)))
+        if statuses:
+            stmt = stmt.where(b.status.in_(sorted(s.value for s in statuses)))
+        if cursor:
+            stmt = stmt.where(b.id < _decode(cursor))
+        rows = list(await self._s.scalars(stmt.order_by(b.id.desc()).limit(limit + 1)))
+        more = len(rows) > limit
+        rows = rows[:limit]
+        return Page(
+            items=[_booking(r) for r in rows],
+            next_cursor=_encode(rows[-1].id) if more and rows else None,
+        )
+
+    async def overlaps(
+        self, tutor_id: UUID, starts_at: datetime, ends_at: datetime, *, exclude: UUID | None
+    ) -> bool:
+        b = TutorBookingRow
+        stmt = select(func.count()).where(
+            b.tenant_id == self._tid,
+            b.tutor_id == tutor_id,
+            b.status == BookingStatus.ACCEPTED.value,
+            b.starts_at < ends_at,
+            b.ends_at > starts_at,
+        )
+        if exclude is not None:
+            stmt = stmt.where(b.id != exclude)
+        return bool(await self._s.scalar(stmt))
+
+    async def stale_requests(self, now: datetime, limit: int) -> list[Booking]:
+        b = TutorBookingRow
+        rows = await self._s.scalars(
+            select(b)
+            .where(b.status == BookingStatus.REQUESTED.value, b.starts_at <= now)
+            .order_by(b.starts_at)
+            .limit(limit)
+        )
+        return [_booking(r) for r in rows]
+
+    async def upcoming_unreminded(self, until: datetime, limit: int) -> list[Booking]:
+        b = TutorBookingRow
+        rows = await self._s.scalars(
+            select(b)
+            .where(
+                b.status == BookingStatus.ACCEPTED.value,
+                b.reminded.is_(False),
+                b.starts_at <= until,
+            )
+            .order_by(b.starts_at)
+            .limit(limit)
+        )
+        return [_booking(r) for r in rows]
+
+    async def ratings(self, tutor_ids: set[UUID]) -> dict[UUID, tuple[float, int]]:
+        if not tutor_ids:
+            return {}
+        b = TutorBookingRow
+        rows = await self._s.execute(
+            select(b.tutor_id, func.avg(b.rating), func.count(b.rating))
+            .where(
+                b.tenant_id == self._tid,
+                b.tutor_id.in_(sorted(tutor_ids)),
+                b.rating.is_not(None),
+            )
+            .group_by(b.tutor_id)
+        )
+        return {r[0]: (round(float(r[1]), 2), int(r[2])) for r in rows}
 
 
 def _pick(p: dict[str, Any]) -> VideoPick:

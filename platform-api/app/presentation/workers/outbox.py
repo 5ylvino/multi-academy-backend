@@ -1,6 +1,7 @@
 """Outbox worker: ``python -m app.presentation.workers.outbox``.
 
-Also reconciles pending online payments every five minutes, deletes expired PDF files hourly,
+Also reconciles pending online payments and sweeps tutoring bookings (expiring unanswered
+requests, reminding a day ahead) every five minutes, deletes expired PDF files hourly,
 submits timed-out exam attempts every minute, and runs platform billing every fifteen minutes
 (every step of it is safe to run on several replicas at once).
 
@@ -78,6 +79,12 @@ async def run() -> None:
                         _log.info("payments.reconciled", **asdict(report))
                 except Exception:
                     _log.exception("payments.reconcile_batch_failed")
+                try:
+                    expired, reminded = await container.use_cases.teacher_tutoring.sweep()
+                    if expired or reminded:
+                        _log.info("tutoring.swept", expired=expired, reminded=reminded)
+                except Exception:
+                    _log.exception("tutoring.sweep_failed")
             if loop.time() - last_billing > BILLING_EVERY_SECONDS:
                 last_billing = loop.time()
                 try:

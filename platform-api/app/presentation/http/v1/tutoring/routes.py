@@ -22,6 +22,7 @@ from app.domain.tutoring.sessions import MAX_MESSAGE, Mode, SessionStatus
 from app.presentation.http.dependencies.auth import SchoolPrincipal, require_feature
 from app.presentation.http.dependencies.context import UseCasesDep
 from app.presentation.http.v1.schemas import ApiModel
+from app.presentation.http.v1.tutoring import teachers
 
 FEATURE = "ai.tutor"
 
@@ -282,3 +283,4 @@ async def usage(
 
 
 router.include_router(learning)
+router.include_router(teachers.router)

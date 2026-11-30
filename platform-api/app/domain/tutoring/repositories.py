@@ -8,6 +8,7 @@ from app.domain.shared.value_objects import Page
 from app.domain.tutoring.limits import DailyUsage, TutorSettings
 from app.domain.tutoring.mastery import Mastery
 from app.domain.tutoring.sessions import PracticeQuestion, SessionStatus, Turn, TutorSession
+from app.domain.tutoring.tutors import Booking, BookingStatus, ProfileStatus, TutorProfile
 from app.domain.tutoring.videos import VideoGuide
 
 
@@ -69,6 +70,60 @@ class TutoringRepository(Protocol):
 
     async def school_usage(self, since: date) -> tuple[int, int, int, int]:
         """Learners, messages, input and output tokens since a day, for the whole school."""
+        ...
+
+    # ---- teacher tutors ------------------------------------------------------------------------
+
+    async def get_profile(
+        self, user_id: UUID, *, for_update: bool = False
+    ) -> TutorProfile | None: ...
+
+    async def save_profile(self, profile: TutorProfile) -> None:
+        """Insert or update."""
+        ...
+
+    async def profiles(
+        self, *, statuses: set[ProfileStatus] | None, subject_id: UUID | None = None
+    ) -> list[TutorProfile]: ...
+
+    async def add_booking(self, booking: Booking) -> None:
+        """Raises ``Conflict`` (``tutor_double_booked``) if it overlaps an accepted booking."""
+        ...
+
+    async def get_booking(
+        self, booking_id: UUID, *, for_update: bool = False
+    ) -> Booking | None: ...
+
+    async def save_booking(self, booking: Booking) -> None:
+        """Raises ``Conflict`` (``tutor_double_booked``) if accepting overlaps another booking."""
+        ...
+
+    async def bookings(
+        self,
+        *,
+        tutor_id: UUID | None = None,
+        learner_ids: set[UUID] | None = None,
+        statuses: set[BookingStatus] | None = None,
+        cursor: str | None,
+        limit: int,
+    ) -> Page[Booking]: ...
+
+    async def overlaps(
+        self, tutor_id: UUID, starts_at: datetime, ends_at: datetime, *, exclude: UUID | None
+    ) -> bool:
+        """Whether the tutor has an accepted booking overlapping this time."""
+        ...
+
+    async def stale_requests(self, now: datetime, limit: int) -> list[Booking]:
+        """Requested bookings whose start has passed, across schools (platform scope)."""
+        ...
+
+    async def upcoming_unreminded(self, until: datetime, limit: int) -> list[Booking]:
+        """Accepted bookings starting before ``until`` with no reminder yet (platform scope)."""
+        ...
+
+    async def ratings(self, tutor_ids: set[UUID]) -> dict[UUID, tuple[float, int]]:
+        """Average rating and count per tutor."""
         ...
 
 

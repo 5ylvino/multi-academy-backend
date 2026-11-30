@@ -31,6 +31,18 @@ class StoredReportCard:
     visible: bool  # the class's release is current (not withdrawn)
 
 
+@dataclass(frozen=True, slots=True)
+class SheetAverage:
+    """One approved score sheet's class average (total out of 100) and who submitted it."""
+
+    term_id: UUID
+    class_id: UUID
+    subject_id: UUID
+    submitted_by: UUID | None
+    average: float
+    students: int
+
+
 class AssessmentRepository(Protocol):
     # ---- scheme and scale -------------------------------------------------------------------
 
@@ -125,6 +137,10 @@ class AssessmentRepository(Protocol):
 
     async def report_cards_of(self, student_id: UUID) -> list[StoredReportCard]:
         """Visible cards, newest term first."""
+        ...
+
+    async def sheet_averages(self, term_ids: list[UUID]) -> list[SheetAverage]:
+        """Approved sheets in these terms, each with its students' average total."""
         ...
 
     async def released_cards(
