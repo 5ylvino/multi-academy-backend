@@ -8,6 +8,7 @@ from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.academics.promotion import Outcome, Promotion
 from app.domain.academics.structure import (
     AcademicSession,
     Enrolment,
@@ -22,6 +23,7 @@ from app.infrastructure.persistence.models.academics import (
     AcademicSessionRow,
     ClassSubjectRow,
     EnrolmentRow,
+    PromotionRow,
     SchoolClassRow,
     SubjectRow,
     TermRow,
@@ -64,6 +66,38 @@ def _subject(r: SubjectRow) -> Subject:
         description=r.description,
         active=r.active,
     )
+
+
+def _promotion(r: PromotionRow) -> Promotion:
+    return Promotion(
+        id=r.id,
+        tenant_id=r.tenant_id,
+        student_id=r.student_id,
+        from_session_id=r.from_session_id,
+        from_class_id=r.from_class_id,
+        outcome=Outcome(r.outcome),
+        to_session_id=r.to_session_id,
+        to_class_id=r.to_class_id,
+        enrolment_id=r.enrolment_id,
+        average=r.average,
+        note=r.note,
+        decided_by=r.decided_by,
+        decided_at=r.decided_at,
+        version=r.version,
+    )
+
+
+def _promotion_values(p: Promotion) -> dict[str, object]:
+    return {
+        "outcome": p.outcome.value,
+        "to_class_id": p.to_class_id,
+        "enrolment_id": p.enrolment_id,
+        "average": p.average,
+        "note": p.note,
+        "decided_by": p.decided_by,
+        "decided_at": p.decided_at,
+        "version": p.version,
+    }
 
 
 def _enrolment(r: EnrolmentRow) -> Enrolment:
@@ -448,3 +482,68 @@ class SqlAcademicsRepository:
             .order_by(EnrolmentRow.enrolled_at)
         )
         return [_enrolment(r) for r in rows]
+
+    async def get_enrolment(self, enrolment_id: UUID) -> Enrolment | None:
+        row = await self._s.scalar(
+            select(EnrolmentRow).where(
+                EnrolmentRow.tenant_id == self._tid, EnrolmentRow.id == enrolment_id
+            )
+        )
+        return _enrolment(row) if row else None
+
+    async def enrolment_in(self, student_id: UUID, session_id: UUID) -> Enrolment | None:
+        row = await self._s.scalar(
+            select(EnrolmentRow).where(
+                EnrolmentRow.tenant_id == self._tid,
+                EnrolmentRow.student_id == student_id,
+                EnrolmentRow.session_id == session_id,
+                EnrolmentRow.status == EnrolmentStatus.ACTIVE.value,
+            )
+        )
+        return _enrolment(row) if row else None
+
+    # end-of-session promotion
+    async def promotions_from(self, class_id: UUID, session_id: UUID) -> list[Promotion]:
+        rows = await self._s.scalars(
+            select(PromotionRow).where(
+                PromotionRow.tenant_id == self._tid,
+                PromotionRow.from_session_id == session_id,
+                PromotionRow.from_class_id == class_id,
+            )
+        )
+        return [_promotion(r) for r in rows]
+
+    async def get_promotion(
+        self, student_id: UUID, from_session_id: UUID, *, for_update: bool = False
+    ) -> Promotion | None:
+        stmt = select(PromotionRow).where(
+            PromotionRow.tenant_id == self._tid,
+            PromotionRow.student_id == student_id,
+            PromotionRow.from_session_id == from_session_id,
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        row = await self._s.scalar(stmt)
+        return _promotion(row) if row else None
+
+    async def add_promotion(self, promotion: Promotion) -> None:
+        p = promotion
+        self._s.add(
+            PromotionRow(
+                tenant_id=self._tid,
+                id=p.id,
+                student_id=p.student_id,
+                from_session_id=p.from_session_id,
+                from_class_id=p.from_class_id,
+                to_session_id=p.to_session_id,
+                **_promotion_values(p),
+            )
+        )
+        await self._s.flush()
+
+    async def save_promotion(self, promotion: Promotion) -> None:
+        await self._s.execute(
+            update(PromotionRow)
+            .where(PromotionRow.tenant_id == self._tid, PromotionRow.id == promotion.id)
+            .values(**_promotion_values(promotion))
+        )

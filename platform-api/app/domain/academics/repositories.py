@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from app.domain.academics.promotion import Promotion
 from app.domain.academics.sections import Section
 from app.domain.academics.structure import AcademicSession, Enrolment, SchoolClass, Subject, Term
 
@@ -92,6 +93,23 @@ class AcademicsRepository(Protocol):
     async def count_active_in_class(self, class_id: UUID, session_id: UUID) -> int: ...
 
     async def roster(self, class_id: UUID, session_id: UUID) -> list[Enrolment]: ...
+
+    async def get_enrolment(self, enrolment_id: UUID) -> Enrolment | None: ...
+
+    async def enrolment_in(self, student_id: UUID, session_id: UUID) -> Enrolment | None:
+        """The student's active enrolment for the session, without locking it."""
+        ...
+
+    # end-of-session promotion
+    async def promotions_from(self, class_id: UUID, session_id: UUID) -> list[Promotion]: ...
+
+    async def get_promotion(
+        self, student_id: UUID, from_session_id: UUID, *, for_update: bool = False
+    ) -> Promotion | None: ...
+
+    async def add_promotion(self, promotion: Promotion) -> None: ...
+
+    async def save_promotion(self, promotion: Promotion) -> None: ...
 
 
 class SectionRepository(Protocol):

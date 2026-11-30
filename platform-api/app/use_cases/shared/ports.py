@@ -36,6 +36,7 @@ from app.domain.operations.repositories import (
     TransportRepository,
 )
 from app.domain.payroll.repositories import PayrollRepository
+from app.domain.planning.repositories import PlanningRepository
 from app.domain.platform.repositories import FeatureFlagRepository, PlanRepository
 from app.domain.portal.repositories import PortalRepository
 from app.domain.safeguarding.repositories import SafeguardingRepository
@@ -342,6 +343,9 @@ class UnitOfWork(Protocol):
 
     @property
     def cbt(self) -> CbtRepository: ...
+
+    @property
+    def planning(self) -> PlanningRepository: ...
 
     @property
     def sections(self) -> SectionRepository: ...

@@ -80,6 +80,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `cec2ab0` | Computer-based tests: a question bank per subject (single and multiple choice, true or false, numeric, short text, all marked by the server), exams drafted by teachers for the subjects they teach and opened by leaders (teachers open their own practice quizzes), questions frozen on opening, per-student shuffling, a server-kept clock with a worker that submits timed-out attempts, autosave, three results policies, results with item analysis, notices to students and parents, database guards on published papers and submitted attempts, and a per-section `cbt` switch |
 | `6f1cf13` | PDF documents: report cards (preview stamp before release), fee statements and payment receipts made by the worker from a snapshot taken through the same visibility checks as the screens, deduplicated per person, kept a week then purged, downloadable only by the person who asked, every request audited; school letterhead (address, contacts, motto) and crest printed on every page; DejaVu Sans embedded for Nigerian names and the naira sign |
 | `bcb0480` | Home dashboards: `GET /api/v1/portal/home` returns the cards that fit each person in one call, cached 30 seconds: children (class, today's mark, term attendance, fees due, latest report card, bus, exeat) for parents and students, classes and draft score sheets for teachers, term fee totals and money collected for finance staff, and roll, registers and attendance for leaders (section heads see their section only) |
+| (this commit) | Planning: class timetables per term (overlaps and teacher double-booking refused by the app and by GiST exclusion constraints; teacher defaults to the subject's teacher), each teacher's week and each student's or child's week; a school calendar (whole-school or per-level events, all-day or timed, cancel instead of delete, term dates included, each person sees their levels); weekly lesson notes (teachers draft and submit, section leaders approve or return with a comment and the teacher is told, families read approved notes only); end-of-session promotion (session average from released report cards against a pass mark, promote, repeat, graduate or leave, enrolment into the next session with class capacity checked, decisions can be redone) |
 | `a1761ee` | Account security: two-step verification for school users (required for director, school admin, bursar and IT admin at sign-in, email verification and invite acceptance; optional for everyone else; reset by an admin), forgotten-password links for both realms (single use, 30 minutes, newest only, no account probing), change password, signed-in devices with sign-out of one or all others, revoked sessions refused at once through a Redis deny list, and school account care (change name, roles, capabilities and sections, close and reopen accounts, resend invites); role changes sign the person out |
 | `d8b160c` | Sections: the staff check-in register and the list of sent announcements show section leaders only their own section |
 | `e2017b6` | School sections: nursery, primary and secondary as sections chosen at sign-up (nursery with primary or apart, or any grouping), each level in exactly one section (DB key), heads and staff assigned to sections with role fit checks, everyone outside the whole-school leaders sees and acts only in their own sections (classes, subjects, enrolment, rosters, people lists, attendance, gradebook, results, announcements, fees, clinic, gate, transport, boarding), the owner chooses per role whether service staff work per section, features switched on or off per section, re-arranging sections moves staff and no data, bootstrap carries sections; backfill for existing schools |
@@ -134,8 +135,11 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 23. `0023` computer-based tests (question bank, exams, frozen exam questions, attempts; RLS; no
     deletes of questions, exams or attempts; triggers refuse changes to a published paper or a
     submitted attempt; the `cbt` section feature switched on for every section)
+24. `0024` timetables, calendar events, lesson notes and promotion decisions (RLS; btree_gist
+    exclusion constraints stop overlapping periods in a class and a teacher in two classes at
+    once; no deletes of events, notes or decisions)
 
-**Quality at last run:** 552 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 569 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -146,9 +150,9 @@ session). Build it once locally: `docker compose up --build`.
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:
 
-1. **Phase 3 remainder:** timetable, school calendar, lesson notes, end-of-session promotion,
-   library and consent slips. Account security, school MFA, the home dashboards, PDF documents
-   and computer-based tests are done.
+1. **Phase 3 remainder:** library and consent slips. Account security, school MFA, the home
+   dashboards, PDF documents, computer-based tests, timetables, the school calendar, lesson notes
+   and end-of-session promotion are done.
 2. Hardening pass: console tables to their own schema and DB role.
 3. **Phase 4** (growth): tutoring, intelligence (AI). AI tutor requirements from the owner
    (27 Nov 2026), see section 8.
@@ -266,6 +270,9 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | Only the person who asked can open a PDF, and copies expire after a week | A PDF holds grades or money; short-lived per-person copies limit what leaks if a link or id is shared |
 | CBT papers are frozen copies of bank questions | Teachers keep improving the bank; a paper students have sat must never change underneath their marks |
 | `cbt:publish` is checked as granted, not implied by `cbt:manage` | Teachers hold `cbt:manage` for their own questions and drafts; only leaders open tests and exams, so the usual "manage implies everything" rule can't apply here |
+| Timetable clashes are refused twice: in the use case and by exclusion constraints | The use case gives a clear message naming the other class; the constraint holds when two leaders save at the same moment |
+| Lesson-note drafts are private to their author; families never see review comments | A draft is work in progress; the review is a staff-room conversation |
+| Promotion suggests, a leader decides | The session average (mean of released term averages) against the school's pass mark is a hint; schools weigh conduct, attendance and resits too |
 | The server keeps the exam clock | A student's device clock can't be trusted; deadlines, the grace period and auto-submission are all decided on the server |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 

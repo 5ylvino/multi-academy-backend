@@ -33,6 +33,7 @@ from app.infrastructure.security.secrets import CryptoSecretGenerator, HmacSecre
 from app.infrastructure.security.tokens import JwtTokenService, generate_private_key_pem
 from app.infrastructure.storage.local import LocalObjectStore
 from app.infrastructure.storage.s3 import S3ObjectStore
+from app.use_cases.academics.promotion import Promotions
 from app.use_cases.academics.sections import Sections
 from app.use_cases.academics.structure import AcademicCalendar, ClassesAndSubjects, Enrolments
 from app.use_cases.assessment.gradebook import Gradebook
@@ -99,6 +100,9 @@ from app.use_cases.operations.notifications import SendUrgentClinicEmail
 from app.use_cases.operations.transport import Transport
 from app.use_cases.payroll.notifications import SendPayslipReadyEmails
 from app.use_cases.payroll.runs import Payroll
+from app.use_cases.planning.calendar import SchoolCalendar
+from app.use_cases.planning.lesson_notes import LessonNotes
+from app.use_cases.planning.timetable import Timetables
 from app.use_cases.platform.feature_flags import (
     ListFlags,
     ResolveTenantFeatures,
@@ -185,6 +189,10 @@ class UseCases:
     question_bank: QuestionBank
     cbt_exams: CbtExams
     cbt_taking: CbtTaking
+    timetables: Timetables
+    school_calendar: SchoolCalendar
+    lesson_notes: LessonNotes
+    promotions: Promotions
     letterheads: Letterheads
     find_platform_user_id: FindPlatformUserId
     student_registers: StudentRegisters
@@ -556,6 +564,10 @@ def build_container(
         question_bank=QuestionBank(uow_factory=uow, clock=clock),
         cbt_exams=CbtExams(uow_factory=uow, clock=clock),
         cbt_taking=CbtTaking(uow_factory=uow, clock=clock, secrets=secrets),
+        timetables=Timetables(uow_factory=uow),
+        school_calendar=SchoolCalendar(uow_factory=uow, clock=clock),
+        lesson_notes=LessonNotes(uow_factory=uow, clock=clock),
+        promotions=Promotions(uow_factory=uow, clock=clock),
         find_platform_user_id=FindPlatformUserId(uow_factory=uow),
         student_registers=StudentRegisters(uow_factory=uow, clock=clock, school_time=school_time),
         staff_attendance=StaffAttendance(

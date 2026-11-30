@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -13,8 +14,10 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
@@ -271,4 +274,82 @@ class SectionFeatureRow(Base):
             ondelete="CASCADE",
             name="fk_academic_section_features_section",
         ),
+    )
+
+
+class PromotionRow(Base):
+    """One end-of-session decision per student per session (promote, repeat, graduate, leave)."""
+
+    __tablename__ = "academic_promotions"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    student_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    from_session_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    from_class_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    outcome: Mapped[str] = mapped_column(String(12))
+    to_session_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    to_class_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
+    enrolment_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
+    average: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    note: Mapped[str | None] = mapped_column(String(300))
+    decided_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "student_id"],
+            ["school_users.tenant_id", "school_users.id"],
+            name="fk_academic_promotions_student",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "from_session_id"],
+            ["academic_sessions.tenant_id", "academic_sessions.id"],
+            name="fk_academic_promotions_from_session",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "to_session_id"],
+            ["academic_sessions.tenant_id", "academic_sessions.id"],
+            name="fk_academic_promotions_to_session",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "from_class_id"],
+            ["academic_classes.tenant_id", "academic_classes.id"],
+            name="fk_academic_promotions_from_class",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "to_class_id"],
+            ["academic_classes.tenant_id", "academic_classes.id"],
+            name="fk_academic_promotions_to_class",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "enrolment_id"],
+            ["academic_enrolments.tenant_id", "academic_enrolments.id"],
+            name="fk_academic_promotions_enrolment",
+            ondelete="SET NULL (enrolment_id)",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "decided_by"],
+            ["school_users.tenant_id", "school_users.id"],
+            name="fk_academic_promotions_decided_by",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "tenant_id", "student_id", "from_session_id", name="uq_academic_promotions_student"
+        ),
+        CheckConstraint(
+            "outcome IN ('promote', 'repeat', 'graduate', 'leave')", name="outcome_known"
+        ),
+        CheckConstraint(
+            "(outcome IN ('promote', 'repeat')) = (to_class_id IS NOT NULL)",
+            name="class_only_when_enrolling",
+        ),
+        CheckConstraint("to_session_id <> from_session_id", name="next_session"),
+        Index("ix_academic_promotions_class", "tenant_id", "from_session_id", "from_class_id"),
     )

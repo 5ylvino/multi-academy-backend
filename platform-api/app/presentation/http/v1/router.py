@@ -31,6 +31,7 @@ from app.presentation.http.v1.operations import (
     transport_routes,
 )
 from app.presentation.http.v1.payroll import routes as payroll
+from app.presentation.http.v1.planning import routes as planning_routes
 from app.presentation.http.v1.platform import routes as platform
 from app.presentation.http.v1.portal import routes as portal_routes
 from app.presentation.http.v1.safeguarding import routes as safeguarding
@@ -53,6 +54,7 @@ api_router.include_router(sections.router)
 api_router.include_router(portal_routes.router)
 api_router.include_router(documents_routes.router)
 api_router.include_router(cbt_routes.router)
+api_router.include_router(planning_routes.router)
 api_router.include_router(academics.router)
 api_router.include_router(assessment.router)
 api_router.include_router(results.router)

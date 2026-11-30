@@ -43,6 +43,7 @@ from app.infrastructure.persistence.repositories.operations import (
     SqlGateRepository,
 )
 from app.infrastructure.persistence.repositories.payroll import SqlPayrollRepository
+from app.infrastructure.persistence.repositories.planning import SqlPlanningRepository
 from app.infrastructure.persistence.repositories.platform import (
     SqlFeatureFlagRepository,
     SqlPlanRepository,
@@ -123,6 +124,7 @@ class SqlAlchemyUnitOfWork:
         self.portal = SqlPortalRepository(s, self._scope)
         self.documents = SqlDocumentRepository(s, self._scope)
         self.cbt = SqlCbtRepository(s, self._scope)
+        self.planning = SqlPlanningRepository(s, self._scope)
         return self
 
     async def __aexit__(

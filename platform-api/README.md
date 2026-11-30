@@ -619,3 +619,21 @@ and exams allow one attempt; practice quizzes up to ten. Questions and options a
 student unless turned off. The database refuses changes to a published paper and to a submitted
 attempt. Sections can switch the `cbt` feature off.
 
+## Timetables, calendar, lesson notes and promotion
+
+Times are 24-hour `HH:MM` in the school's time zone; days run 1 (Monday) to 7.
+
+| Method | Path | Who and what |
+|---|---|---|
+| PUT | `/api/v1/timetables/classes/{id}` | `timetable:manage` in the class's section: replace the class's week for a term (`?term_id`, default current). Overlapping periods and a teacher in two classes at once are refused (409) |
+| GET | `/api/v1/timetables/classes/{id}` | Staff in the section; the class's students and their parents |
+| GET | `/api/v1/timetables/me` | A teacher's week across classes, or a student's (parents pass `student_id`) class week |
+| GET | `/api/v1/calendar?from&to&level` | Everyone: events for the levels you follow plus whole-school ones, and term dates (400 days at most) |
+| POST, PUT | `/api/v1/calendar/events`, `/{id}` | `calendar:manage`; whole-school events need whole-school scope, level events need each level |
+| POST | `/api/v1/calendar/events/{id}/cancel` | Events are cancelled, never deleted |
+| POST, GET | `/api/v1/lesson-notes` | Teachers write notes for subjects they teach (one per class, subject, term and week); list (families: approved notes of their class; `mine=true` for your own) |
+| GET, PUT | `/api/v1/lesson-notes/{id}` | Read; change a draft or returned note (author only) |
+| POST | `/api/v1/lesson-notes/{id}/submit`, `/review` | Submit; `curriculum:manage` in the section approves or returns with a comment (not your own note). The teacher is notified |
+| GET | `/api/v1/promotions/classes/{id}?session_id&pass_mark` | `students:update`: each student's session average, a suggestion and any decision |
+| POST | `/api/v1/promotions/classes/{id}` | Promote, repeat, graduate or leave, up to 300 at once. Promoting and repeating enrol the student in the next session (capacity checked); sending a student again replaces their decision |
+
