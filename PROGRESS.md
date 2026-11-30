@@ -4,8 +4,9 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 30 Nov 2026 (domain redesign, steps R1 to R7 done). Next: R8 of
-`platform-api/docs/domain-redesign.md`, then the owner console frontend; hosting is the owner's decision.
+Last updated: 30 Nov 2026 (domain redesign R1 to R8 done, see `platform-api/docs/domain-redesign.md`).
+Next: the owner console frontend, then the school app; late fees await a product decision; hosting
+is the owner's decision.
 
 ---
 
@@ -117,6 +118,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | R6 (domain redesign) | Admission-number pattern per school (prefix, full/short/no year, separator, 3-6 digits, yearly or running sequence, continue from a number in use; year is the session's start year; hand-typed matches skipped); guardian consent records for optional processing of a child's data (NDPA 2023: AI tutor blocked with `guardian_consent_required` until a guardian agrees in the app or the school records a paper form; adults decide for themselves; withdrawal kept as history and can erase tutor conversations); retention settings (tutor conversations, read notifications) purged hourly by the worker; all audited |
 | R7 (domain redesign) | External examinations: exam bodies (WAEC, NECO, NABTEB, JAMB, BECE at first use, others by code), sittings with grading scheme (A1-F9, BECE A/C/P/F, scores out of 100), eligible levels, subjects per candidate and the credits that count; entries limited to subjects the student takes, unique candidate numbers, close and reopen registration; all-or-nothing results import by candidate number and subject code; headline figure (credits including English and Mathematics) and per-subject credits; students and guardians see their own. Insights now use the school's low-attendance percentage, absence run and pass mark, count sessions with two registers a day, and flag subjects below the pass mark from marks entered before release. New permission `external_exams:manage` |
 | R8 (domain redesign, importer) | The importer maps only into the new model: approved old report cards become historical results on the academic record (school, session, term and level labels, scores and grades, attendance in the note), linked to the term and subjects here; the cumulative average reads those linked lines for earlier terms with no released card, so a mid-session move keeps it whole. Live report cards lose the `imported` flag and the "brought over" note; typed-in historical records never count |
+| R8 (domain redesign, end to end) | `tests/e2e/smoke.py`: against a real API process and outbox worker, registers a school (verification code from the worker's email log, authenticator enrolment), runs a path through the redesigned settings (admission pattern, issued number, retention, two registers a day, discounts, an instalment plan, exam bodies, levels), then calls all 416 operations in the OpenAPI document with schema-filled parameters. Last run: 395 calls (21 that would end the session skipped), no 5xx, every error a problem document with a code |
 
 **Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0040`:
 
@@ -242,8 +244,9 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
      Late fees are deferred (needs a decision on flat versus percentage and grace days).
    - R6 **done**: admission-number pattern, guardian consent for the AI tutor (NDPA), retention.
    - R7 **done**: external examinations; insights on the school's thresholds and live marks.
-   - R8: importer **done** (old cards become linked historical records). Next: an end-to-end pass
-     of every route against a running server.
+   - R8 **done**: importer maps only into the new model; end-to-end smoke pass against a running
+     server (no 5xx across every operation).
+   - Deferred, needing a product decision: late fees (flat or percentage, grace days, waivers).
 7. Frontends: owner console, then school app.
 
 Follow-ups noted:

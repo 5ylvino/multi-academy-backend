@@ -94,9 +94,10 @@ importer updated to map into it.
 7. **R7 External examinations** (done) and insights on the new signals: bodies, sittings, entries,
    results import and the five-credits figure; insights use the school's attendance settings and
    pass mark and read marks entered before release.
-8. **R8 Importer and end-to-end verification**: importer maps into the new model only (done: old
+8. **R8 Importer and end-to-end verification** (done): importer maps into the new model only (old
    cards become historical records linked to the term and subjects, which the cumulative average
-   reads for earlier terms); every route exercised against a running server.
+   reads for earlier terms); every route exercised against a running server by
+   `tests/e2e/smoke.py`.
 
 Nothing is deployed, so migrations transform the dev schema in place; no production data exists to
 preserve.

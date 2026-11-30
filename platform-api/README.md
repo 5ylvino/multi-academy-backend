@@ -85,6 +85,18 @@ TEST_CONSOLE_DATABASE_URL=postgresql+asyncpg://masms_console:console@localhost:5
 TEST_REDIS_URL=redis://localhost:6379/15 uv run pytest --cov
 ```
 
+End-to-end smoke pass against a running server (use a throwaway database; run the worker with
+`MASMS_LOG_JSON=true MASMS_EMAIL_PROVIDER=log` and its output in a file):
+
+```bash
+uv run python -m tests.e2e.smoke --base-url http://localhost:8000 --mail-log worker.log
+```
+
+It registers a school as a person would (verification email from the worker log, authenticator
+enrolment), runs a short path through the redesigned settings, then calls every operation in the
+OpenAPI document as the director with parameters filled from their schemas. It fails on any 5xx,
+on an error without a `code`, or if the director's session stops working.
+
 ## API v1 (so far)
 
 | Method | Path | Who |
