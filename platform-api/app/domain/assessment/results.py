@@ -1,11 +1,12 @@
 """Turning approved marks into results: totals, grades, positions and class statistics.
 
-Rules (carried over from the old system and made explicit):
+Rules (the common Nigerian report card, each detail a school setting where schools differ):
 
 - A subject's term total is the sum of its parts, out of 100.
-- In the second and third terms, the subject's cumulative score is the average of this term's
-  total and the earlier terms' released totals in the same session. The grade comes from the
-  cumulative score when there is one, otherwise from the term total.
+- In the second and third terms (unless the school turns it off), the subject's cumulative
+  score is the average of this term's total and the earlier terms' released totals in the same
+  session. The grade comes from the cumulative score when there is one, otherwise from the term
+  total.
 - A student's average is the mean of their graded scores over the subjects they take.
 - Positions use competition ranking: equal scores share a place and the next place is skipped
   (1, 2, 2, 4). Students not taking a subject are left out of that subject entirely.
@@ -91,8 +92,12 @@ def compute(
     subjects: list[SubjectMarks],
     earlier: Mapping[tuple[UUID, UUID], list[Decimal]],
     bands: list[Band],
+    use_cumulative: bool = True,
 ) -> ClassResult:
-    """``earlier`` holds released totals from earlier terms, by (subject, student), in order."""
+    """``earlier`` holds released totals from earlier terms, by (subject, student), in order.
+
+    With ``use_cumulative`` off (a school setting), every term is graded on its own total.
+    """
     lines: dict[UUID, list[SubjectLine]] = {s: [] for s in students}
     for subject in subjects:
         totals = {
@@ -106,7 +111,7 @@ def compute(
         values = list(totals.values())
         average = round2(sum(values, Decimal(0)) / len(values))
         for who, total in totals.items():
-            before = list(earlier.get((subject.subject_id, who), []))
+            before = list(earlier.get((subject.subject_id, who), [])) if use_cumulative else []
             cumulative = (
                 round2((total + sum(before, Decimal(0))) / (1 + len(before))) if before else None
             )

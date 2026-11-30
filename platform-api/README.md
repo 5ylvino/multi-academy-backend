@@ -392,7 +392,7 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
 
 ## Assessment and the gradebook
 
-- Each school level (nursery, primary, secondary) has a scheme: the parts of a subject's term
+- Each grade level (Primary 3, JSS 1, ...) has a scheme: the parts of a subject's term
   mark (by default note 10, two tests of 15, examination 60), always adding up to 100. Staff with
   `grading:manage` change it; once marks exist for the level in the current term it is fixed
   until next term. Retired parts are kept for past terms.
@@ -420,6 +420,19 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
 - Students and guardians only ever see released cards. While results are out, marks can't be
   reopened and comments can't change. Withdrawing (with a reason) hides the cards and allows
   corrections; releasing again publishes the next version. Report cards are never deleted.
+- Results settings (`/assessment/settings`, `grading:manage`): cumulative grading in later
+  terms, whether cards print the class position and each subject's position, and the pass mark
+  the promotion sheet suggests against (defaults: on, on, on, 40).
+- Conduct and skills: the class teacher (or a leader) rates each student 1 to 5 (Excellent,
+  Very good, Good, Fair, Poor) on the school's affective and psychomotor traits each term
+  (`/assessment/ratings`). The national report card traits are the default list; leaders edit
+  it at `/assessment/traits` (left-out traits are retired, a trait never changes domain).
+  Ratings freeze on the card at release and print on the PDF; while results are out they can't
+  change (`results_released`).
+- Academic record (`/assessment/students/{id}/record`): every report card released here plus
+  earlier results (a previous school, an earlier system) entered by a leader as historical
+  records. Historical records are voided with a reason, never deleted; families see current
+  ones only.
 
 ## Transport
 

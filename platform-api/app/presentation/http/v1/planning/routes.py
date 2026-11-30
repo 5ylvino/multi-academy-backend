@@ -407,9 +407,16 @@ async def promotion_sheet(
     principal: SchoolPrincipal,
     uc: UseCasesDep,
     session_id: Annotated[UUID, Query(description="The session that is ending")],
-    pass_mark: Annotated[Decimal, Query(ge=0, le=100, max_digits=5, decimal_places=2)] = Decimal(
-        "50"
-    ),
+    pass_mark: Annotated[
+        Decimal | None,
+        Query(
+            ge=0,
+            le=100,
+            max_digits=5,
+            decimal_places=2,
+            description="Left out: the school's pass mark from its results settings.",
+        ),
+    ] = None,
 ) -> PromotionSheetResponse:
     """Each student's session average (mean of released term averages), a suggestion against
     the pass mark, and any decision already made."""

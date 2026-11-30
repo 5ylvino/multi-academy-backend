@@ -30,6 +30,7 @@ from app.domain.academics.structure import (
     EnrolmentStatus,
     SchoolClass,
 )
+from app.domain.assessment.policy import DEFAULT_PASS_MARK
 from app.domain.identity.roles import Realm
 from app.domain.shared.errors import Conflict, NotFound, ValidationFailed
 from app.use_cases.academics.choices import carry_choices
@@ -139,12 +140,16 @@ class Promotions:
         self._clock = clock
 
     async def sheet(
-        self, actor: Principal, *, class_id: UUID, session_id: UUID, pass_mark: Decimal
+        self, actor: Principal, *, class_id: UUID, session_id: UUID, pass_mark: Decimal | None
     ) -> PromotionSheet:
+        """``pass_mark`` left out uses the school's own from its results settings."""
         actor.require_realm(Realm.SCHOOL)
         actor.require(PERMISSION)
-        mark = check_pass_mark(pass_mark)
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id), read_only=True) as uow:
+            if pass_mark is None:
+                policy = await uow.assessment.policy()
+                pass_mark = policy.pass_mark if policy else DEFAULT_PASS_MARK
+            mark = check_pass_mark(pass_mark)
             cls = await uow.academics.get_class(class_id)
             if cls is None:
                 raise NotFound("Class not found.")

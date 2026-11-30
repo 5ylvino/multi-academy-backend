@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -11,6 +12,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.assessment.gradebook import Mark, ScoreSheet, SheetStatus
+from app.domain.assessment.policy import ResultsPolicy, Trait, TraitDomain
+from app.domain.assessment.records import HistoricalLine, HistoricalResult
 from app.domain.assessment.repositories import (
     CardFigures,
     Comments,
@@ -21,14 +24,18 @@ from app.domain.assessment.results import ReleaseStatus, ResultRelease
 from app.domain.assessment.scheme import Band, Component, ComponentKind
 from app.infrastructure.persistence.models.academics import SchoolClassRow, TermRow
 from app.infrastructure.persistence.models.assessment import (
+    AssessmentSettingsRow,
     BandRow,
     CommentRow,
     ComponentRow,
     ExemptionRow,
+    HistoricalResultRow,
     MarkRow,
+    RatingRow,
     ReleaseRow,
     ReportCardRow,
     SheetRow,
+    TraitRow,
 )
 from app.infrastructure.persistence.repositories.scope_state import ScopeState
 
@@ -642,3 +649,205 @@ class SqlAssessmentRepository:
             )
             for r in rows
         ]
+
+    # ---- settings, ratings and historical records -------------------------------------------
+
+    async def policy(self) -> ResultsPolicy | None:
+        row = await self._s.get(AssessmentSettingsRow, self._tid)
+        if row is None:
+            return None
+        return ResultsPolicy(
+            cumulative=row.cumulative,
+            class_positions=row.class_positions,
+            subject_positions=row.subject_positions,
+            pass_mark=Decimal(row.pass_mark),
+        )
+
+    async def save_policy(self, policy: ResultsPolicy, *, now: datetime) -> None:
+        values = {
+            "cumulative": policy.cumulative,
+            "class_positions": policy.class_positions,
+            "subject_positions": policy.subject_positions,
+            "pass_mark": policy.pass_mark,
+            "updated_at": now,
+        }
+        stmt = pg_insert(AssessmentSettingsRow).values(tenant_id=self._tid, **values)
+        await self._s.execute(stmt.on_conflict_do_update(index_elements=["tenant_id"], set_=values))
+
+    async def traits(self, *, include_inactive: bool = False) -> list[Trait]:
+        stmt = select(TraitRow).where(TraitRow.tenant_id == self._tid)
+        if not include_inactive:
+            stmt = stmt.where(TraitRow.active)
+        rows = await self._s.scalars(stmt.order_by(TraitRow.domain, TraitRow.ordinal))
+        return [
+            Trait(
+                code=r.code,
+                name=r.name,
+                domain=TraitDomain(r.domain),
+                ordinal=r.ordinal,
+                active=r.active,
+            )
+            for r in rows
+        ]
+
+    async def save_traits(self, traits: list[Trait]) -> None:
+        if not traits:
+            return
+        stmt = pg_insert(TraitRow).values(
+            [
+                {
+                    "tenant_id": self._tid,
+                    "code": t.code,
+                    "name": t.name,
+                    "domain": t.domain.value,
+                    "ordinal": t.ordinal,
+                    "active": t.active,
+                }
+                for t in traits
+            ]
+        )
+        await self._s.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["tenant_id", "code"],
+                set_={
+                    "name": stmt.excluded.name,
+                    "ordinal": stmt.excluded.ordinal,
+                    "active": stmt.excluded.active,
+                },
+            )
+        )
+
+    async def ratings(self, term_id: UUID, student_ids: set[UUID]) -> dict[UUID, dict[str, int]]:
+        if not student_ids:
+            return {}
+        rows = await self._s.execute(
+            select(RatingRow.student_id, RatingRow.trait_code, RatingRow.rating).where(
+                RatingRow.tenant_id == self._tid,
+                RatingRow.term_id == term_id,
+                RatingRow.student_id.in_(student_ids),
+            )
+        )
+        found: dict[UUID, dict[str, int]] = {}
+        for student_id, code, rating in rows.all():
+            found.setdefault(student_id, {})[code] = rating
+        return found
+
+    async def save_ratings(
+        self,
+        term_id: UUID,
+        entries: list[tuple[UUID, str, int | None]],
+        *,
+        by: UUID,
+        now: datetime,
+    ) -> None:
+        clear = [(who, code) for who, code, rating in entries if rating is None]
+        put = [(who, code, rating) for who, code, rating in entries if rating is not None]
+        if clear:
+            await self._s.execute(
+                delete(RatingRow).where(
+                    RatingRow.tenant_id == self._tid,
+                    RatingRow.term_id == term_id,
+                    tuple_(RatingRow.student_id, RatingRow.trait_code).in_(clear),
+                )
+            )
+        if put:
+            stmt = pg_insert(RatingRow).values(
+                [
+                    {
+                        "tenant_id": self._tid,
+                        "term_id": term_id,
+                        "student_id": who,
+                        "trait_code": code,
+                        "rating": rating,
+                        "rated_by": by,
+                        "rated_at": now,
+                    }
+                    for who, code, rating in put
+                ]
+            )
+            await self._s.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=["tenant_id", "term_id", "student_id", "trait_code"],
+                    set_={
+                        "rating": stmt.excluded.rating,
+                        "rated_by": stmt.excluded.rated_by,
+                        "rated_at": stmt.excluded.rated_at,
+                    },
+                    where=RatingRow.rating.is_distinct_from(stmt.excluded.rating),
+                )
+            )
+
+    @staticmethod
+    def _historical(r: HistoricalResultRow) -> HistoricalResult:
+        return HistoricalResult(
+            id=r.id,
+            tenant_id=r.tenant_id,
+            student_id=r.student_id,
+            school_name=r.school_name,
+            session_label=r.session_label,
+            term_label=r.term_label,
+            level_label=r.level_label,
+            lines=[
+                HistoricalLine(
+                    subject=x["subject"],
+                    score=None if x.get("score") is None else Decimal(x["score"]),
+                    grade=x.get("grade"),
+                )
+                for x in r.subjects
+            ],
+            average=None if r.average is None else Decimal(r.average),
+            note=r.note,
+            recorded_by=r.recorded_by,
+            recorded_at=r.recorded_at,
+            voided_at=r.voided_at,
+            voided_by=r.voided_by,
+            void_reason=r.void_reason,
+        )
+
+    async def add_historical(self, record: HistoricalResult) -> None:
+        self._s.add(
+            HistoricalResultRow(
+                tenant_id=record.tenant_id,
+                id=record.id,
+                student_id=record.student_id,
+                school_name=record.school_name,
+                session_label=record.session_label,
+                term_label=record.term_label,
+                level_label=record.level_label,
+                subjects=[line.as_json() for line in record.lines],
+                average=record.average,
+                note=record.note,
+                recorded_by=record.recorded_by,
+                recorded_at=record.recorded_at,
+            )
+        )
+        await self._s.flush()
+
+    async def get_historical(self, record_id: UUID) -> HistoricalResult | None:
+        row = await self._s.get(HistoricalResultRow, (self._tid, record_id))
+        return self._historical(row) if row else None
+
+    async def historical_for(self, student_id: UUID) -> list[HistoricalResult]:
+        rows = await self._s.scalars(
+            select(HistoricalResultRow)
+            .where(
+                HistoricalResultRow.tenant_id == self._tid,
+                HistoricalResultRow.student_id == student_id,
+            )
+            .order_by(HistoricalResultRow.recorded_at)
+        )
+        return [self._historical(r) for r in rows]
+
+    async def save_historical(self, record: HistoricalResult) -> None:
+        await self._s.execute(
+            update(HistoricalResultRow)
+            .where(
+                HistoricalResultRow.tenant_id == self._tid,
+                HistoricalResultRow.id == record.id,
+            )
+            .values(
+                voided_at=record.voided_at,
+                voided_by=record.voided_by,
+                void_reason=record.void_reason,
+            )
+        )

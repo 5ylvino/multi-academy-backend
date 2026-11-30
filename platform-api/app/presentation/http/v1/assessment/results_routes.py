@@ -62,7 +62,7 @@ class SubjectLineResponse(ApiModel):
     cumulative: str | None = Field(description="Average of this and earlier terms' totals.")
     grade: str
     remark: str
-    position: int
+    position: int | None = Field(description="null when the school doesn't print positions.")
     out_of: int
     class_average: str
     highest: str
@@ -75,6 +75,17 @@ class CardAttendance(ApiModel):
     absent: int
     excused: int
     days: int
+
+
+class CardRating(ApiModel):
+    trait: str
+    rating: int | None = Field(description="1 (poor) to 5 (excellent); null if not rated.")
+    label: str | None
+
+
+class CardRatings(ApiModel):
+    affective: list[CardRating] = Field(default_factory=list)
+    psychomotor: list[CardRating] = Field(default_factory=list)
 
 
 class CardComments(ApiModel):
@@ -96,6 +107,7 @@ class ReportCardResponse(ApiModel):
     out_of: int
     class_average: str | None
     attendance: CardAttendance
+    ratings: CardRatings = Field(default_factory=CardRatings)
     comments: CardComments
     next_term_starts_on: date | None
     scale: list[CardBand]

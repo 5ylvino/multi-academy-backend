@@ -4,7 +4,7 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 30 Nov 2026 (domain redesign, steps R1 and R2 done). Next: R3 to R8 of
+Last updated: 30 Nov 2026 (domain redesign, steps R1 to R3 done). Next: R4 to R8 of
 `platform-api/docs/domain-redesign.md`, then the owner console frontend; hosting is the owner's decision.
 
 ---
@@ -111,8 +111,9 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | R1 (domain redesign) | Levels and terms are data, not the old system's enums: each school keeps an ordered list of levels (`grade_levels`: code, name, order, ISCED stage, section) set from a preset at sign-up (`structure`: `nigeria` by default, `british`, `american`; `levels` narrows it, `sections` groups it), edited later (add, rename, re-order, retire, restore; audited); every table that held a band now holds a level code with a foreign key; sections group levels and role fit (principal/head teacher) follows the stage; terms are numbered by date in their session with default names ("First Term") or the school's own; fee items name terms by number; promotion follows the level order (next level and its classes on the sheet, graduate in the last level, `not_a_later_level`, `not_the_same_level`); the legacy importer maps old bands and class names onto the school's levels ("JSS 1A" to JSS 1, "Pry 4" to Primary 4) and splits an old subject into one per level of its classes |
 | `5f285a9` | Audit trail: every change recorded with who, what, field changes, request id, IP and device; append-only and RLS-protected; search, CSV export and plain-English labels for school leaders and owner staff; tests that fail when a new use case forgets to audit |
 | R2 (domain redesign) | Electives and subject combinations: subjects are core or elective (`PATCH /academics/subjects/{id}`); combinations name elective codes so one serves every senior level; per-session choices per student (combination plus extra electives) drive score sheets (`not_taking_subject`), CBT visibility, entry and notices, timetable elective blocks (parallel periods; core never overlaps) and each student's own week; promotion carries the combination to the next class's electives; timetable periods take validated meeting links (Zoom, Meet, Teams, Jitsi, Whereby) |
+| R3 (domain redesign) | Results settings per school (cumulative grading, class and subject positions printed or not, promotion pass mark used when the sheet gives none); affective and psychomotor traits (national defaults, editable, retired not deleted, domain fixed) rated 1-5 by the class teacher each term, frozen on the card at release and printed; academic record per student (released cards plus historical results from a previous school or earlier system, entered by leaders, voided with a reason, families see current ones) |
 
-**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0034`:
+**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0035`:
 
 1. `0001` foundation, identity, tenancy, platform
 2. `0002` school users, invites, academics
@@ -173,8 +174,10 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 34. `0034` `academic_subjects.elective`, combinations, student combinations and subject choices
     (RLS), `timetable_periods.parallel` and `meeting_url` (checks), class overlap exclusion now
     `WHERE NOT parallel`
+35. `0035` results settings, rated traits, ratings and historical results (RLS; the app deletes
+    only ratings)
 
-**Quality at last run:** 770 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 781 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -219,10 +222,12 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
    - R1 **done**: levels and terms as data, sections over levels, promotion by level.
    - R2 **done**: electives, subject combinations and choices; elective timetable blocks;
      meeting links on periods.
-   - R3 next, then R4 to R8: assessment settings and ratings with an academic record (old cards become
-     historical records), attendance sessions and absence alerts, fee schedules and instalment
-     plans, admission-number pattern and NDPA consent, external exams (WAEC/NECO/JAMB/BECE),
-     importer and end-to-end pass.
+   - R3 **done**: results settings, conduct and skills ratings, academic record with
+     historical results.
+   - R4 next: attendance sessions (morning and afternoon), thresholds and absence alerts.
+   - R5 to R8: fee schedules and instalment plans, admission-number pattern and NDPA consent,
+     external exams (WAEC/NECO/JAMB/BECE), importer (old cards become historical records) and
+     end-to-end pass.
 7. Frontends: owner console, then school app.
 
 Follow-ups noted:
@@ -372,6 +377,8 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | Elective choices are per student per session, not per enrolment | A student who changes arm mid-session keeps their electives; a new session starts from the carried combination |
 | Elective periods may run in parallel in one class; the database exclusion covers only core periods | Nigerian SS classes split into electives at the same time; the app refuses a core period overlapping an elective, and teacher double-booking stays excluded in the database for every period |
 | Meeting links only to known services (Zoom, Meet, Teams, Jitsi, Whereby), https, no credentials or odd ports | A timetable reaches every student, so it must not become a way to send arbitrary links |
+| Historical results sit beside released report cards, never inside them | A released card is this school's own computed result; a copy of another school's document has different columns and no marks behind it, so mixing them would put holes in the live card |
+| Ratings and positions follow the school's settings at release time and then freeze | What a family saw stays as shown even if the settings change later |
 | The legacy importer only maps old data into this model | The owner's rule: the new design is chosen on merit and the old system never shapes it |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 

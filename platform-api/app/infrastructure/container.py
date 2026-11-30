@@ -43,6 +43,7 @@ from app.use_cases.academics.grade_levels import GradeLevels
 from app.use_cases.academics.promotion import Promotions
 from app.use_cases.academics.sections import Sections
 from app.use_cases.academics.structure import AcademicCalendar, ClassesAndSubjects, Enrolments
+from app.use_cases.assessment.conduct import Conduct
 from app.use_cases.assessment.gradebook import Gradebook
 from app.use_cases.assessment.notifications import SendReportCardEmails
 from app.use_cases.assessment.results import Results
@@ -187,6 +188,7 @@ class UseCases:
     sections: Sections
     grade_levels: GradeLevels
     subject_choices: SubjectChoices
+    conduct: Conduct
     verify_mfa: VerifyMfaSignIn
     start_mfa_enrolment: StartMfaEnrolment
     confirm_mfa_enrolment: ConfirmMfaEnrolment
@@ -592,6 +594,7 @@ def build_container(
         sections=Sections(uow_factory=uow, clock=clock),
         grade_levels=GradeLevels(uow_factory=uow, clock=clock),
         subject_choices=SubjectChoices(uow_factory=uow, clock=clock),
+        conduct=Conduct(uow_factory=uow, clock=clock),
         verify_mfa=mfa_use_case(VerifyMfaSignIn),
         start_mfa_enrolment=mfa_use_case(StartMfaEnrolment),
         confirm_mfa_enrolment=mfa_use_case(ConfirmMfaEnrolment),

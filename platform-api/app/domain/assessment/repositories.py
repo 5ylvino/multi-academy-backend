@@ -8,6 +8,8 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from app.domain.assessment.gradebook import Mark, ScoreSheet, SheetStatus
+from app.domain.assessment.policy import ResultsPolicy, Trait
+from app.domain.assessment.records import HistoricalResult
 from app.domain.assessment.results import ResultRelease
 from app.domain.assessment.scheme import Band, Component
 
@@ -164,4 +166,45 @@ class AssessmentRepository(Protocol):
         self, term_ids: list[UUID], student_ids: set[UUID]
     ) -> list[StoredReportCard]:
         """Visible cards for these terms and students (for cumulative scores)."""
+        ...
+
+    # ---- settings, ratings and historical records -------------------------------------------
+
+    async def policy(self) -> ResultsPolicy | None:
+        """The school's results rules, or None while it uses the defaults."""
+        ...
+
+    async def save_policy(self, policy: ResultsPolicy, *, now: datetime) -> None: ...
+
+    async def traits(self, *, include_inactive: bool = False) -> list[Trait]:
+        """The school's rated traits in display order; empty until the school saves a list."""
+        ...
+
+    async def save_traits(self, traits: list[Trait]) -> None:
+        """Insert or update each trait by code."""
+        ...
+
+    async def ratings(self, term_id: UUID, student_ids: set[UUID]) -> dict[UUID, dict[str, int]]:
+        """Each student's ratings for the term, by trait code."""
+        ...
+
+    async def save_ratings(
+        self,
+        term_id: UUID,
+        entries: list[tuple[UUID, str, int | None]],
+        *,
+        by: UUID,
+        now: datetime,
+    ) -> None:
+        """Set or (with None) clear each (student, trait) rating."""
+        ...
+
+    async def add_historical(self, record: HistoricalResult) -> None: ...
+
+    async def get_historical(self, record_id: UUID) -> HistoricalResult | None: ...
+
+    async def historical_for(self, student_id: UUID) -> list[HistoricalResult]: ...
+
+    async def save_historical(self, record: HistoricalResult) -> None:
+        """Store a void."""
         ...

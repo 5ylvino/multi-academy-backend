@@ -329,3 +329,127 @@ class ReportCardRow(Base):
         ),
         Index("ix_assessment_report_cards_student", "tenant_id", "student_id", "term_id"),
     )
+
+
+class AssessmentSettingsRow(Base):
+    """A school's results rules. No row means the defaults."""
+
+    __tablename__ = "assessment_settings"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    cumulative: Mapped[bool] = mapped_column(Boolean)
+    class_positions: Mapped[bool] = mapped_column(Boolean)
+    subject_positions: Mapped[bool] = mapped_column(Boolean)
+    pass_mark: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        CheckConstraint("pass_mark BETWEEN 0 AND 100", name="pass_mark_range"),
+    )
+
+
+class TraitRow(Base):
+    """An affective or psychomotor trait the school rates. Retired, never deleted."""
+
+    __tablename__ = "assessment_traits"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    domain: Mapped[str] = mapped_column(String(16))
+    ordinal: Mapped[int] = mapped_column(SmallInteger)
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        CheckConstraint("domain IN ('affective', 'psychomotor')", name="domain_known"),
+    )
+
+
+class RatingRow(Base):
+    """A class teacher's 1-5 rating of one student on one trait for a term."""
+
+    __tablename__ = "assessment_ratings"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    term_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    student_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    trait_code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    rating: Mapped[int] = mapped_column(SmallInteger)
+    rated_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    rated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "term_id"],
+            ["academic_terms.tenant_id", "academic_terms.id"],
+            ondelete="CASCADE",
+            name="fk_assessment_ratings_term",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "student_id"],
+            ["school_users.tenant_id", "school_users.id"],
+            ondelete="CASCADE",
+            name="fk_assessment_ratings_student",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "trait_code"],
+            ["assessment_traits.tenant_id", "assessment_traits.code"],
+            ondelete="RESTRICT",
+            name="fk_assessment_ratings_trait",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "rated_by"],
+            ["school_users.tenant_id", "school_users.id"],
+            ondelete="RESTRICT",
+            name="fk_assessment_ratings_rated_by",
+        ),
+        CheckConstraint("rating BETWEEN 1 AND 5", name="rating_range"),
+    )
+
+
+class HistoricalResultRow(Base):
+    """Results from before the student's time here (a previous school, an earlier system)."""
+
+    __tablename__ = "assessment_historical_results"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    student_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    school_name: Mapped[str] = mapped_column(String(160))
+    session_label: Mapped[str] = mapped_column(String(40))
+    term_label: Mapped[str] = mapped_column(String(40))
+    level_label: Mapped[str] = mapped_column(String(60))
+    subjects: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    average: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    note: Mapped[str] = mapped_column(String(500))
+    recorded_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    voided_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
+    void_reason: Mapped[str | None] = mapped_column(String(500))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "student_id"],
+            ["school_users.tenant_id", "school_users.id"],
+            ondelete="CASCADE",
+            name="fk_assessment_historical_results_student",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "recorded_by"],
+            ["school_users.tenant_id", "school_users.id"],
+            ondelete="RESTRICT",
+            name="fk_assessment_historical_results_recorded_by",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "voided_by"],
+            ["school_users.tenant_id", "school_users.id"],
+            ondelete="RESTRICT",
+            name="fk_assessment_historical_results_voided_by",
+        ),
+        CheckConstraint("average IS NULL OR average BETWEEN 0 AND 100", name="average_range"),
+        CheckConstraint("(voided_at IS NULL) = (voided_by IS NULL)", name="void_complete"),
+        Index("ix_assessment_historical_results_student", "tenant_id", "student_id"),
+    )

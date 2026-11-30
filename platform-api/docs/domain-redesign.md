@@ -74,10 +74,12 @@ importer updated to map into it.
 
 1. **R1 Levels and terms**: levels with presets (Nigerian default), sections over levels, role fit
    by stage, terms as ordered data, promotion to the next level.
-2. **R2 Subjects and combinations**: subject combinations for SS students driving score sheets,
+2. **R2 Subjects and combinations** (done): subject combinations for SS students driving score sheets,
    timetables and CBT; meeting links on timetable periods.
-3. **R3 Assessment**: flexible schemes, results rules as settings, affective and psychomotor
-   ratings, academic record with historical results (the importer's old cards move here).
+3. **R3 Assessment** (done): results rules as settings, affective and psychomotor ratings,
+   academic record with historical results. Schemes are already per level since R1. Moving the
+   importer's old cards onto historical records is part of R8, because a cutover in mid-session
+   needs those earlier terms for the cumulative average, and the importer is reworked there.
 4. **R4 Attendance**: morning and afternoon sessions, thresholds as settings, absence alerts.
 5. **R5 Finance**: fee schedules, instalment plans, late fees, discounts, balance forward.
 6. **R6 Admission numbers, privacy and consent**: admission-number pattern, NDPA consent for the AI

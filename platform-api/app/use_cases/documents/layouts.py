@@ -162,6 +162,24 @@ def report_card(content: Mapping[str, Any], header: PrintHeader, *, reference: s
                 ),
             )
         )
+    ratings: Mapping[str, list[Mapping[str, Any]]] = card.get("ratings") or {}
+    for key, heading in (("affective", "Character (affective)"), ("psychomotor", "Skills")):
+        rated = [r for r in ratings.get(key, []) if r.get("rating")]
+        if rated:
+            blocks.append(
+                Table(
+                    heading=heading,
+                    columns=(
+                        Column("Trait", weight=2.0),
+                        Column("Rating", Align.CENTRE, 0.7),
+                        Column("", weight=1.2),
+                    ),
+                    rows=tuple(
+                        (str(r["trait"]), str(r["rating"]), str(r.get("label") or ""))
+                        for r in rated
+                    ),
+                )
+            )
     comments: Mapping[str, Any] = card.get("comments", {})
     if comments.get("class_teacher"):
         blocks.append(Note("Class teacher's comment", str(comments["class_teacher"])))

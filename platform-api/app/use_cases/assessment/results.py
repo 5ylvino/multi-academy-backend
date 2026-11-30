@@ -21,6 +21,7 @@ from uuid import UUID
 from app.domain.academics.sections import SectionFeature
 from app.domain.academics.structure import SchoolClass, Term
 from app.domain.assessment.gradebook import SheetStatus
+from app.domain.assessment.policy import ResultsPolicy
 from app.domain.assessment.repositories import StoredReportCard
 from app.domain.assessment.results import (
     ClassResult,
@@ -44,6 +45,7 @@ from app.use_cases.academics.sections import (
     require_feature,
     scope_of,
 )
+from app.use_cases.assessment.conduct import card_ratings, policy_of
 from app.use_cases.assessment.gradebook import in_section
 from app.use_cases.assessment.setup import scale_for, scheme_for
 from app.use_cases.identity.guardians import is_guardian_or_self
@@ -421,7 +423,15 @@ class Results:
                 earlier.setdefault((UUID(line["subject_id"]), card.student_id), []).append(
                     Decimal(line["total"])
                 )
-        result = compute(students=roster, subjects=inputs, earlier=earlier, bands=bands)
+        policy = await policy_of(uow)
+        result = compute(
+            students=roster,
+            subjects=inputs,
+            earlier=earlier,
+            bands=bands,
+            use_cumulative=policy.cumulative,
+        )
+        ratings = await card_ratings(uow, term.id, set(roster))
         names = await uow.users.school_names(
             set(roster) | ({cls.class_teacher_id} if cls.class_teacher_id else set())
         )
@@ -467,6 +477,8 @@ class Results:
                     head_comment=note.head if note else None,
                     next_term_starts_on=later[0].starts_on if later else None,
                     class_average=result.class_average,
+                    ratings=ratings.get(student_id, {}),
+                    policy=policy,
                 )
             )
         cards.sort(key=lambda c: (c["position"] is None, c["position"] or 0, c["student"]["name"]))
@@ -492,6 +504,8 @@ def _card(
     head_comment: str | None,
     next_term_starts_on: date | None,
     class_average: Decimal | None,
+    ratings: dict[str, list[dict[str, object]]],
+    policy: ResultsPolicy,
 ) -> dict[str, Any]:
     """The report card as stored at release: JSON-safe, numbers as exact decimal strings."""
     return {
@@ -521,7 +535,7 @@ def _card(
                 "cumulative": _num(line.cumulative),
                 "grade": line.grade,
                 "remark": line.remark,
-                "position": line.position,
+                "position": line.position if policy.subject_positions else None,
                 "out_of": line.out_of,
                 "class_average": str(line.class_average),
                 "highest": str(line.highest),
@@ -533,9 +547,10 @@ def _card(
         "average": _num(r.average),
         "grade": r.grade,
         "remark": r.remark,
-        "position": r.position,
+        "position": r.position if policy.class_positions else None,
         "out_of": r.out_of,
         "class_average": _num(class_average),
+        "ratings": ratings,
         "attendance": attendance,
         "comments": {"class_teacher": teacher_comment, "head": head_comment},
         "next_term_starts_on": next_term_starts_on.isoformat() if next_term_starts_on else None,

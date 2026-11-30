@@ -180,6 +180,11 @@ ACTIONS: MappingProxyType[str, ActionInfo] = MappingProxyType(
         "assessment.sheet_sent_back": ActionInfo("Sent marks back to the teacher", _A),
         "assessment.sheet_reopened": ActionInfo("Reopened approved marks", _A),
         "assessment.comment_saved": ActionInfo("Wrote a report card comment", _A),
+        "assessment.policy_changed": ActionInfo("Changed the results settings", _A),
+        "assessment.traits_changed": ActionInfo("Changed the rated traits", _A),
+        "assessment.ratings_saved": ActionInfo("Rated students' conduct and skills", _A),
+        "assessment.historical_result_added": ActionInfo("Added an earlier result", _A),
+        "assessment.historical_result_voided": ActionInfo("Voided an earlier result", _A),
         "assessment.results_released": ActionInfo("Released results to families", _A),
         "assessment.results_withdrawn": ActionInfo("Withdrew released results", _A),
         # Attendance

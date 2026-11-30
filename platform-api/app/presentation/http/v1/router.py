@@ -8,6 +8,7 @@ from app.presentation.http.v1.academics import choices_routes as subject_choices
 from app.presentation.http.v1.academics import grade_levels_routes as grade_levels
 from app.presentation.http.v1.academics import routes as academics
 from app.presentation.http.v1.academics import sections_routes as sections
+from app.presentation.http.v1.assessment import conduct_routes as conduct
 from app.presentation.http.v1.assessment import results_routes as results
 from app.presentation.http.v1.assessment import routes as assessment
 from app.presentation.http.v1.attendance import routes as attendance
@@ -71,6 +72,7 @@ api_router.include_router(insights.router)
 api_router.include_router(consent_routes.router)
 api_router.include_router(academics.router)
 api_router.include_router(assessment.router)
+api_router.include_router(conduct.router)
 api_router.include_router(results.router)
 api_router.include_router(attendance.router)
 api_router.include_router(finance.router)
