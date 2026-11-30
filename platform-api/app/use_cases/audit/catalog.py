@@ -124,6 +124,7 @@ ACTIONS: MappingProxyType[str, ActionInfo] = MappingProxyType(
         "tutoring.booking_missed": ActionInfo("Recorded a missed tutoring session", _A),
         "tutoring.booking_rated": ActionInfo("Rated a tutoring session", _A),
         "tutoring.booking_expired": ActionInfo("A tutoring request expired unanswered", _A),
+        "insights.comment_drafts_made": ActionInfo("Drafted report card comments with AI", _A),
         "consent.slip_drafted": ActionInfo("Drafted a consent slip", _C),
         "consent.slip_updated": ActionInfo("Changed a consent slip", _C),
         "consent.slip_sent": ActionInfo("Sent a consent slip to parents", _C),

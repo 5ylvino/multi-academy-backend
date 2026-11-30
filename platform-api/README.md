@@ -733,3 +733,13 @@ Needs the `tutoring.teachers` platform flag (off by default). Fees are recorded 
 
 - Every step notifies the other side. The worker expires requests not answered by their start
   time and reminds the tutor and the family a day before an accepted session.
+
+## School insights
+
+| Method | Path | Who and what |
+|---|---|---|
+| GET | `/api/v1/insights/at-risk?class_id&level&limit` | Flag `insights.at_risk` (on by default). Class teachers see their classes; leaders with `results:view_all` see their part of the school. Students who need attention this term, high first, each with its reasons: attendance (under 90% or 75% of marked days, excused days left out, after ten marked days; three or more absences in two weeks) and the latest released results (average or subjects in the fail band of the school's grading scale; average down ten points or more) |
+| POST | `/api/v1/insights/comment-drafts` | Flag `ai.report_comments` (off by default). `which: teacher` for the class teacher, `head` for a leader with `results:approve` over the section. AI drafts of report card comments from the live card, for the whole class or up to 60 chosen students. Nothing is saved: edit and save with `PUT .../report-cards/{term}/comments`. Refused once results are released; 30 runs an hour per person |
+
+- Only first names and figures go to the model, never surnames or ids. Drafts come in batches of
+  eight, four at a time; a batch that fails comes back with `draft: null` to retry.

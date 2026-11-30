@@ -32,6 +32,19 @@ class StoredReportCard:
 
 
 @dataclass(frozen=True, slots=True)
+class CardFigures:
+    """The figures of a released report card, without the rest of the card."""
+
+    term_id: UUID
+    student_id: UUID
+    average: str | None
+    #: Subject name and its graded score (cumulative when there is one), as decimal strings.
+    subjects: list[tuple[str, str]]
+    #: The grading scale's bands as (min_score, max_score).
+    bands: list[tuple[str, str]]
+
+
+@dataclass(frozen=True, slots=True)
 class SheetAverage:
     """One approved score sheet's class average (total out of 100) and who submitted it."""
 
@@ -137,6 +150,10 @@ class AssessmentRepository(Protocol):
 
     async def report_cards_of(self, student_id: UUID) -> list[StoredReportCard]:
         """Visible cards, newest term first."""
+        ...
+
+    async def card_figures(self, term_ids: list[UUID], student_ids: set[UUID]) -> list[CardFigures]:
+        """Visible cards' figures for these terms and students (light: no full card bodies)."""
         ...
 
     async def sheet_averages(self, term_ids: list[UUID]) -> list[SheetAverage]:

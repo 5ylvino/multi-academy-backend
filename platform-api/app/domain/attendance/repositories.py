@@ -31,6 +31,12 @@ class AttendanceRepository(Protocol):
         self, student_id: UUID, start: date, end: date
     ) -> AttendanceSummary: ...
 
+    async def student_summaries(
+        self, student_ids: set[UUID], start: date, end: date
+    ) -> dict[UUID, AttendanceSummary]:
+        """Several students at once; students with no marks are left out."""
+        ...
+
     async def get_check_in(self, staff_id: UUID, day: date) -> StaffCheckIn | None: ...
 
     async def add_check_in(self, check_in: StaffCheckIn) -> bool:

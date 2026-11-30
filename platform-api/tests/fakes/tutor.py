@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -53,6 +54,15 @@ class FakeTutorModel:
                 "choices": ["3", "4", "5", "22"],
                 "answer_index": self.answer_index,
                 "explanation": "Two and two make four.",
+            }
+        elif "comments" in props:
+            keys = re.findall(r'"(s\d+)": \{', prompt)
+            data = {
+                "comments": [
+                    {"key": k, "comment": f"  Draft   comment for {k}. Keep going. "} for k in keys
+                ]
+                # Unknown keys and over-long text are dropped by the use case.
+                + [{"key": "s999", "comment": "Nobody"}, {"key": keys[0], "comment": "x" * 501}]
             }
         elif "picks" in props:
             ids = props["picks"]["items"]["properties"]["video_id"]["enum"]

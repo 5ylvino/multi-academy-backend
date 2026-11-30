@@ -98,6 +98,8 @@ from app.use_cases.identity.session_issuer import SessionIssuer
 from app.use_cases.identity.sign_in import SignIn
 from app.use_cases.identity.sign_out import SignOut
 from app.use_cases.identity.user_lifecycle import SchoolUserLifecycle
+from app.use_cases.insights.at_risk import AtRisk
+from app.use_cases.insights.comments import CommentDrafts
 from app.use_cases.inventory.stock import Inventory
 from app.use_cases.library.service import Library
 from app.use_cases.operations.clinic import Clinic
@@ -209,6 +211,8 @@ class UseCases:
     tutor: AiTutor
     video_guides: VideoGuides
     teacher_tutoring: TeacherTutoring
+    at_risk: AtRisk
+    comment_drafts: CommentDrafts
     consent_slips: ConsentSlips
     letterheads: Letterheads
     find_platform_user_id: FindPlatformUserId
@@ -638,6 +642,13 @@ def build_container(
         ),
         video_guides=guides,
         teacher_tutoring=TeacherTutoring(uow_factory=uow, clock=clock),
+        at_risk=AtRisk(uow_factory=uow, school_time=school_time),
+        comment_drafts=CommentDrafts(
+            uow_factory=uow,
+            results=Results(uow_factory=uow, clock=clock),
+            model=model,
+            limiter=limiter,
+        ),
         consent_slips=ConsentSlips(uow_factory=uow, clock=clock),
         find_platform_user_id=FindPlatformUserId(uow_factory=uow),
         student_registers=StudentRegisters(uow_factory=uow, clock=clock, school_time=school_time),

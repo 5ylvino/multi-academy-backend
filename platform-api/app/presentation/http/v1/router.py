@@ -24,6 +24,7 @@ from app.presentation.http.v1.identity import (
     users,
 )
 from app.presentation.http.v1.identity import routes as identity
+from app.presentation.http.v1.insights import routes as insights
 from app.presentation.http.v1.inventory import routes as inventory
 from app.presentation.http.v1.library import routes as library_routes
 from app.presentation.http.v1.operations import (
@@ -60,6 +61,7 @@ api_router.include_router(cbt_routes.router)
 api_router.include_router(planning_routes.router)
 api_router.include_router(library_routes.router)
 api_router.include_router(tutoring_routes.router)
+api_router.include_router(insights.router)
 api_router.include_router(consent_routes.router)
 api_router.include_router(academics.router)
 api_router.include_router(assessment.router)

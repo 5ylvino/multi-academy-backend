@@ -209,6 +209,33 @@ class SqlAttendanceRepository:
             excused=counts.get("excused", 0),
         )
 
+    async def student_summaries(
+        self, student_ids: set[UUID], start: date, end: date
+    ) -> dict[UUID, AttendanceSummary]:
+        if not student_ids:
+            return {}
+        rows = await self._s.execute(
+            select(StudentMarkRow.student_id, StudentMarkRow.status, func.count())
+            .where(
+                StudentMarkRow.tenant_id == self._tid,
+                StudentMarkRow.student_id.in_(student_ids),
+                StudentMarkRow.day.between(start, end),
+            )
+            .group_by(StudentMarkRow.student_id, StudentMarkRow.status)
+        )
+        counts: dict[UUID, dict[str, int]] = {}
+        for student_id, status, n in rows.all():
+            counts.setdefault(student_id, {})[str(status)] = int(n)
+        return {
+            sid: AttendanceSummary(
+                present=c.get("present", 0),
+                late=c.get("late", 0),
+                absent=c.get("absent", 0),
+                excused=c.get("excused", 0),
+            )
+            for sid, c in counts.items()
+        }
+
     # ---- staff check-ins -----------------------------------------------------------------
 
     async def get_check_in(self, staff_id: UUID, day: date) -> StaffCheckIn | None:

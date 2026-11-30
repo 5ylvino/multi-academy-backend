@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, delete, exists, func, select, tuple_, update
+from sqlalchemy import Select, delete, exists, func, literal_column, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.assessment.gradebook import Mark, ScoreSheet, SheetStatus
-from app.domain.assessment.repositories import Comments, SheetAverage, StoredReportCard
+from app.domain.assessment.repositories import (
+    CardFigures,
+    Comments,
+    SheetAverage,
+    StoredReportCard,
+)
 from app.domain.assessment.results import ReleaseStatus, ResultRelease
 from app.domain.assessment.scheme import Band, Component, ComponentKind
 from app.infrastructure.persistence.models.academics import SchoolClassRow, TermRow
@@ -527,6 +533,55 @@ class SqlAssessmentRepository:
             )
         )
         return [_card(r[0], r[1]) for r in rows.all()]
+
+    async def card_figures(self, term_ids: list[UUID], student_ids: set[UUID]) -> list[CardFigures]:
+        if not term_ids or not student_ids:
+            return []
+        data = ReportCardRow.data
+
+        def path(expr: str) -> Any:
+            return func.jsonb_path_query_array(data, literal_column(f"'{expr}'::jsonpath"))
+
+        rows = await self._s.execute(
+            select(
+                ReportCardRow.term_id,
+                ReportCardRow.student_id,
+                data["average"].astext,
+                path("$.subjects[*].subject_name"),
+                path("$.subjects[*].total"),
+                path("$.subjects[*].cumulative"),
+                path("$.scale[*].min_score"),
+                path("$.scale[*].max_score"),
+            )
+            .join(
+                ReleaseRow,
+                (ReleaseRow.tenant_id == ReportCardRow.tenant_id)
+                & (ReleaseRow.term_id == ReportCardRow.term_id)
+                & (ReleaseRow.class_id == ReportCardRow.class_id)
+                & (ReleaseRow.version == ReportCardRow.version),
+            )
+            .where(
+                ReportCardRow.tenant_id == self._tid,
+                ReportCardRow.term_id.in_(term_ids),
+                ReportCardRow.student_id.in_(student_ids),
+                ReleaseRow.status == ReleaseStatus.RELEASED.value,
+            )
+        )
+        out = []
+        for term_id, student_id, average, names, totals, cumulatives, mins, maxes in rows.all():
+            out.append(
+                CardFigures(
+                    term_id=term_id,
+                    student_id=student_id,
+                    average=average,
+                    subjects=[
+                        (str(n), str(c if c is not None else t))
+                        for n, t, c in zip(names, totals, cumulatives, strict=True)
+                    ],
+                    bands=[(str(lo), str(hi)) for lo, hi in zip(mins, maxes, strict=True)],
+                )
+            )
+        return out
 
     async def sheet_averages(self, term_ids: list[UUID]) -> list[SheetAverage]:
         if not term_ids:
