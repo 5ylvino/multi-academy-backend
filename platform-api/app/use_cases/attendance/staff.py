@@ -16,6 +16,7 @@ from app.domain.attendance.staff import (
 from app.domain.identity import totp
 from app.domain.identity.roles import Realm, SchoolRole
 from app.domain.shared.errors import Conflict, PermissionDenied, ValidationFailed
+from app.use_cases.academics.sections import scope_of
 from app.use_cases.shared import audit
 from app.use_cases.shared.ports import (
     AuditEntry,
@@ -274,6 +275,11 @@ class StaffAttendance:
         async with self._uow_factory(Scope.tenant(tenant_id), read_only=True) as uow:
             settings = await self._settings(uow, tenant_id)
             staff = await uow.users.school_users_with_roles(tenant_id, settings.check_in_roles)
+            scope = await scope_of(uow, actor)
+            if not scope.whole_school:
+                # Section leaders see the staff of their own sections only.
+                placed = await uow.sections.staff_sections({p.id for p in staff})
+                staff = [p for p in staff if placed.get(p.id, set()) & scope.section_ids]
             check_ins = {c.staff_id: c for c in await uow.attendance.check_ins_for_day(day)}
         rows = []
         for person in staff:

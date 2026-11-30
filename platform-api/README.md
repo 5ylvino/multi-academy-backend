@@ -333,6 +333,8 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
 - Principals and vice principals go only in sections with secondary; head teachers and their
   assistants only in sections with nursery or primary (`role_section_mismatch`). A school with
   one section assigns staff to it automatically; otherwise invites need `section_ids`.
+- The staff check-in register and the list of sent announcements show section leaders only
+  their own section.
 - Each section turns its own features on or off: attendance, gradebook, report cards, clinic,
   gate, transport and boarding. Boarding starts on only where there is secondary. A feature
   that is off answers `section_feature_off`.

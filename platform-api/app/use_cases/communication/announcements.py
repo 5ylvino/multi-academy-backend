@@ -269,8 +269,14 @@ class Announcements:
             raise ValidationFailed("Unknown state.", details={"field": "state"})
         now = self._clock.now()
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id), read_only=True) as uow:
+            within = await self._managed_classes(uow, actor)
             page = await uow.communication.managed(
-                state=state, now=now, cursor=cursor, limit=clamp_limit(limit)
+                state=state,
+                now=now,
+                cursor=cursor,
+                limit=clamp_limit(limit),
+                within_classes=within,
+                author_id=actor.user_id,
             )
             names = await uow.users.school_names({m.announcement.author_id for m in page.items})
         return Page(
@@ -287,6 +293,17 @@ class Announcements:
         )
 
     # ---- helpers ----------------------------------------------------------------------------
+
+    @staticmethod
+    async def _managed_classes(uow: UnitOfWork, actor: Principal) -> frozenset[UUID] | None:
+        """None for whole-school leaders. Section staff see what went to their section's
+        classes (and the classes they teach), plus their own announcements."""
+        scope = await scope_of(uow, actor)
+        if scope.whole_school:
+            return None
+        classes = await uow.academics.list_classes(level=None, include_inactive=True)
+        mine = {c.id for c in classes if scope.covers(c.school_level)}
+        return frozenset(mine | await uow.academics.classes_taught_by(actor.user_id))
 
     @staticmethod
     def _manages(actor: Principal, a: Announcement) -> bool:

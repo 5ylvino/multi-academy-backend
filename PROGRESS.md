@@ -148,9 +148,8 @@ Next, in order:
 
 Follow-ups noted:
 
-- Sections: staff attendance and the leaders' list of sent announcements are still
-  school-wide; scope them per section next. The owner console and school app must use
-  `whole_school`, `my_section_ids` and each section's `features` from the bootstrap.
+- Sections: the owner console and school app must use `whole_school`, `my_section_ids` and
+  each section's `features` from the bootstrap.
 - Profile images on the same `ObjectStore` port.
 - Tenant data-purge job (finance records block casual deletes by design).
 - Malware scanning of uploaded files.
@@ -345,7 +344,8 @@ How the backend captures it (done, see the sections commit in section 4):
 - **Features (item 7)**: each section switches attendance, gradebook, report cards, clinic,
   gate, transport and boarding on or off. Boarding starts on only in sections with secondary.
   The bootstrap returns each section's features so the app shows only what a section uses.
-- Announcements from a head reach only their own section's classes.
+- Announcements from a head reach only their own section's classes, and the list of sent
+  announcements and the staff check-in register show a head only their own section.
 - Heads can now read their section's students and people list (`students:read`, `users:read`),
   and the assistant head teacher can approve results so a primary section can run two-person
   approval without the principal.

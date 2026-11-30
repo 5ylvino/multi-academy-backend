@@ -74,8 +74,18 @@ class CommunicationRepository(Protocol):
         ...
 
     async def managed(
-        self, *, state: str | None, now: datetime, cursor: str | None, limit: int
-    ) -> Page[ManagedAnnouncement]: ...
+        self,
+        *,
+        state: str | None,
+        now: datetime,
+        cursor: str | None,
+        limit: int,
+        within_classes: frozenset[UUID] | None = None,
+        author_id: UUID | None = None,
+    ) -> Page[ManagedAnnouncement]:
+        """With `within_classes`, only announcements limited to those classes, plus the
+        ones `author_id` wrote."""
+        ...
 
     async def audience_contacts(
         self, audience: Audience, *, session_id: UUID | None

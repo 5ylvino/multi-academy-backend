@@ -242,7 +242,14 @@ class SqlCommunicationRepository:
         return result.first() is not None
 
     async def managed(
-        self, *, state: str | None, now: datetime, cursor: str | None, limit: int
+        self,
+        *,
+        state: str | None,
+        now: datetime,
+        cursor: str | None,
+        limit: int,
+        within_classes: frozenset[UUID] | None = None,
+        author_id: UUID | None = None,
     ) -> Page[ManagedAnnouncement]:
         a, r = AnnouncementRow, AnnouncementReadRow
         reads = (
@@ -251,6 +258,14 @@ class SqlCommunicationRepository:
             .scalar_subquery()
         )
         stmt = select(a, reads).where(a.tenant_id == self._tid)
+        if within_classes is not None:
+            in_classes = and_(
+                func.cardinality(a.class_ids) > 0,
+                a.class_ids.contained_by(sorted(within_classes)),
+            )
+            stmt = stmt.where(
+                or_(in_classes, a.author_id == author_id) if author_id else in_classes
+            )
         if state == "withdrawn":
             stmt = stmt.where(a.withdrawn_at.is_not(None))
         elif state == "scheduled":

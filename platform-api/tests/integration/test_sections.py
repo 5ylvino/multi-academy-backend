@@ -199,6 +199,33 @@ async def test_heads_and_staff_see_only_their_section(
     assert [a["title"] for a in feed.json()["items"]] == []
     feed = await client.get("/api/v1/announcements", headers=bearer(parent))
     assert [a["title"] for a in feed.json()["items"]] == ["Sports day"]
+    exams = await client.post(
+        "/api/v1/announcements",
+        headers=bearer(principal),
+        json={"title": "Exams", "body": "Soon.", "roles": ["parent"]},
+    )
+    assert exams.json()["class_ids"] == [jss1]
+
+    async def managed(who: dict[str, Any]) -> list[str]:
+        r = await client.get("/api/v1/announcements/manage", headers=bearer(who))
+        assert r.status_code == 200, r.text
+        return [a["title"] for a in r.json()["items"]]
+
+    assert await managed(d) == ["Exams", "Sports day"]
+    assert await managed(head) == ["Sports day"]
+    assert await managed(principal) == ["Exams"]
+
+    # The staff register: each head sees their own section's staff.
+    async def register(who: dict[str, Any]) -> set[str]:
+        r = await client.get("/api/v1/attendance/staff/register", headers=bearer(who))
+        assert r.status_code == 200, r.text
+        return {row["full_name"] for row in r.json()}
+
+    everyone = await register(d)
+    assert {"Hana Head", "Pat Principal"} <= everyone
+    assert "Hana Head" in await register(head)
+    assert "Pat Principal" not in await register(head)
+    assert "Hana Head" not in await register(principal)
 
     # Bootstrap tells the app which sections to show.
     boot = (await client.get("/api/v1/bootstrap", headers=bearer(head))).json()
