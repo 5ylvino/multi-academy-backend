@@ -11,6 +11,7 @@ from pydantic import Field
 from app.presentation.http.v1.schemas import ApiModel
 
 StatusName = Literal["present", "late", "absent", "excused"]
+PeriodName = Literal["morning", "afternoon"]
 
 
 class RegisterEntryResponse(ApiModel):
@@ -28,6 +29,7 @@ class RegisterResponse(ApiModel):
     session_id: UUID
     complete: bool
     entries: list[RegisterEntryResponse]
+    period: PeriodName
 
 
 class MarkRequest(ApiModel):
@@ -38,6 +40,9 @@ class MarkRequest(ApiModel):
 
 class SubmitRegisterRequest(ApiModel):
     day: date | None = Field(default=None, description="Defaults to today, school time")
+    period: PeriodName = Field(
+        default="morning", description="afternoon only where the school marks two registers."
+    )
     entries: list[MarkRequest] = Field(min_length=1, max_length=1000)
 
 
@@ -51,6 +56,7 @@ class CorrectionRequest(ApiModel):
     student_id: UUID
     status: StatusName
     reason: str = Field(min_length=3, max_length=500)
+    period: PeriodName = "morning"
 
 
 class SummaryResponse(ApiModel):
@@ -62,6 +68,25 @@ class SummaryResponse(ApiModel):
     absent: int
     excused: int
     attendance_rate: float | None
+    below_threshold: bool = Field(
+        description="The rate is under the school's low-attendance percentage."
+    )
+
+
+class RegisterSettingsModel(ApiModel):
+    registers_per_day: int = Field(ge=1, le=2, description="1: morning only; 2: and afternoon.")
+    absence_alerts: bool = Field(description="Tell guardians the same day when a child is absent.")
+    alert_after_absences: int = Field(
+        ge=0, le=30, description="Tell the class teacher after this many absences in a row; 0 off."
+    )
+    low_attendance_percent: int = Field(ge=50, le=100)
+
+
+class RegisterSettingsRequest(ApiModel):
+    registers_per_day: int | None = Field(default=None, ge=1, le=2)
+    absence_alerts: bool | None = None
+    alert_after_absences: int | None = Field(default=None, ge=0, le=30)
+    low_attendance_percent: int | None = Field(default=None, ge=50, le=100)
 
 
 class SiteModel(ApiModel):

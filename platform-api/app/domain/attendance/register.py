@@ -2,6 +2,10 @@
 
 A mark is written once. Changing it later is a correction: it needs a reason, keeps who
 changed it and when, and is audited. That keeps the register trustworthy as a legal record.
+
+A school marks the register once a day (morning) or twice (morning and afternoon), as its
+settings say. Totals count register sessions, which is how Nigerian report cards state
+attendance ("times present" out of "times school opened").
 """
 
 from __future__ import annotations
@@ -24,6 +28,90 @@ class AttendanceStatus(StrEnum):
     LATE = "late"
     ABSENT = "absent"
     EXCUSED = "excused"  # absent with a reason the school accepts (illness, approved leave)
+
+
+class RegisterPeriod(StrEnum):
+    MORNING = "morning"
+    AFTERNOON = "afternoon"
+
+
+def parse_period(value: str | None) -> RegisterPeriod:
+    try:
+        return RegisterPeriod(value or RegisterPeriod.MORNING.value)
+    except ValueError as exc:
+        raise ValidationFailed(
+            "The register is morning or afternoon.", details={"field": "period"}
+        ) from exc
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterSettings:
+    """How a school keeps its student registers."""
+
+    #: 1: a morning register only; 2: morning and afternoon.
+    registers_per_day: int = 1
+    #: Tell guardians the same day when their child is marked absent (not excused).
+    absence_alerts: bool = True
+    #: Tell the class teacher when a student has missed this many register sessions in a row;
+    #: 0 turns it off.
+    alert_after_absences: int = 3
+    #: Attendance rate (percent) below which a student is flagged.
+    low_attendance_percent: int = 90
+
+    def changed(
+        self,
+        *,
+        registers_per_day: int | None = None,
+        absence_alerts: bool | None = None,
+        alert_after_absences: int | None = None,
+        low_attendance_percent: int | None = None,
+    ) -> RegisterSettings:
+        new = RegisterSettings(
+            registers_per_day=self.registers_per_day
+            if registers_per_day is None
+            else registers_per_day,
+            absence_alerts=self.absence_alerts if absence_alerts is None else absence_alerts,
+            alert_after_absences=self.alert_after_absences
+            if alert_after_absences is None
+            else alert_after_absences,
+            low_attendance_percent=self.low_attendance_percent
+            if low_attendance_percent is None
+            else low_attendance_percent,
+        )
+        if new.registers_per_day not in (1, 2):
+            raise ValidationFailed(
+                "Mark the register once or twice a day.", details={"field": "registers_per_day"}
+            )
+        if not 0 <= new.alert_after_absences <= 30:
+            raise ValidationFailed(
+                "Pick 0 (off) to 30 sessions.", details={"field": "alert_after_absences"}
+            )
+        if not 50 <= new.low_attendance_percent <= 100:
+            raise ValidationFailed(
+                "Pick a percentage from 50 to 100.", details={"field": "low_attendance_percent"}
+            )
+        return new
+
+    def allows(self, period: RegisterPeriod) -> None:
+        if period is RegisterPeriod.AFTERNOON and self.registers_per_day == 1:
+            raise ValidationFailed(
+                "This school marks a morning register only.",
+                details={"field": "period"},
+                code="afternoon_register_off",
+            )
+
+
+def absent_run(statuses_latest_first: list[AttendanceStatus]) -> int:
+    """How many register sessions in a row, ending with the latest, the student was absent.
+
+    Excused absences break the run: the school already knows why the student is away.
+    """
+    run = 0
+    for status in statuses_latest_first:
+        if status is not AttendanceStatus.ABSENT:
+            break
+        run += 1
+    return run
 
 
 def parse_status(value: str) -> AttendanceStatus:
@@ -53,6 +141,7 @@ class StudentMark(Entity):
     status: AttendanceStatus
     marked_by: UUID
     marked_at: datetime
+    period: RegisterPeriod = RegisterPeriod.MORNING
     note: str | None = None
     corrected_by: UUID | None = None
     corrected_at: datetime | None = None
@@ -71,6 +160,7 @@ class StudentMark(Entity):
         marked_by: UUID,
         now: datetime,
         note: str | None = None,
+        period: RegisterPeriod = RegisterPeriod.MORNING,
     ) -> StudentMark:
         return cls(
             id=new_id(),
@@ -82,6 +172,7 @@ class StudentMark(Entity):
             status=status,
             marked_by=marked_by,
             marked_at=now,
+            period=period,
             note=(note or "").strip()[:300] or None,
         )
 

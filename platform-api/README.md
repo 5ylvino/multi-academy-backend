@@ -126,7 +126,8 @@ TEST_REDIS_URL=redis://localhost:6379/15 uv run pytest --cov
 | GET/POST | `/api/v1/academics/subjects` | `subjects:read` / `subjects:create` |
 | POST | `/api/v1/academics/enrolments` | `students:update` |
 | GET | `/api/v1/academics/classes/{id}/roster` | `students:read` |
-| GET/POST | `/api/v1/attendance/classes/{id}/register?date=` | `student_attendance:read` / `:create`, and teaching the class |
+| GET/PATCH | `/api/v1/attendance/register-settings` | `student_attendance:read` / `organization_settings:configure` |
+| GET/POST | `/api/v1/attendance/classes/{id}/register?date=&period=` | `student_attendance:read` / `:create`, and teaching the class |
 | POST | `/api/v1/attendance/classes/{id}/corrections` | `student_attendance:update` (reason required, audited) |
 | GET | `/api/v1/attendance/students/{id}/summary?from=&to=` | the student, their teachers, or `student_attendance:view_all` |
 | GET/PUT | `/api/v1/attendance/staff/settings` | `organization_settings:configure` |
@@ -370,6 +371,19 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
   that is off answers `section_feature_off`.
 - `/api/v1/bootstrap` returns the sections, `whole_school` and `my_section_ids` so the app shows
   each person their own part of the school.
+
+## Student registers
+
+- A school marks the register once a day (morning) or twice (morning and afternoon):
+  `registers_per_day` in `/attendance/register-settings`. Each register session is one mark per
+  student; totals count sessions, which is how report cards state "times present" out of "times
+  school opened". An afternoon register where the school keeps one a day answers
+  `afternoon_register_off`.
+- Absence alerts: guardians get an inbox notice the same day when their child is marked absent
+  (not excused), and the class teacher is told once when a student reaches
+  `alert_after_absences` absences in a row (default 3; excused absences break the run).
+- `low_attendance_percent` (default 90) flags students below it on their attendance summary
+  (`below_threshold`).
 
 ## Subjects, electives and combinations
 

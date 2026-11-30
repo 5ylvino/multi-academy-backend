@@ -12,6 +12,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKeyConstraint,
@@ -63,6 +64,7 @@ class StudentMarkRow(Base):
     status: Mapped[str] = mapped_column(String(16))
     marked_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
     marked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    period: Mapped[str] = mapped_column(String(10), server_default=text("'morning'"))
     note: Mapped[str | None] = mapped_column(String(300))
     corrected_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     corrected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -84,10 +86,15 @@ class StudentMarkRow(Base):
             ["academic_sessions.tenant_id", "academic_sessions.id"],
             ondelete="CASCADE",
         ),
-        # One daily mark per student, whichever class took it.
+        # One mark per student per register session, whichever class took it.
         UniqueConstraint(
-            "tenant_id", "student_id", "day", name="uq_attendance_student_marks_student_day"
+            "tenant_id",
+            "student_id",
+            "day",
+            "period",
+            name="uq_attendance_student_marks_student_day_period",
         ),
+        CheckConstraint("period IN ('morning', 'afternoon')", name="period_known"),
         Index("ix_attendance_student_marks_class_day", "tenant_id", "class_id", "day"),
     )
 
@@ -112,4 +119,23 @@ class StaffCheckInRow(Base):
         UniqueConstraint(
             "tenant_id", "staff_id", "day", name="uq_attendance_staff_check_ins_staff_day"
         ),
+    )
+
+
+class RegisterSettingsRow(Base):
+    """How a school keeps its student registers. No row means the defaults."""
+
+    __tablename__ = "attendance_register_settings"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    registers_per_day: Mapped[int] = mapped_column(SmallInteger)
+    absence_alerts: Mapped[bool] = mapped_column(Boolean)
+    alert_after_absences: Mapped[int] = mapped_column(SmallInteger)
+    low_attendance_percent: Mapped[int] = mapped_column(SmallInteger)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        CheckConstraint("registers_per_day IN (1, 2)", name="registers_per_day_range"),
+        CheckConstraint("alert_after_absences BETWEEN 0 AND 30", name="alert_after_range"),
+        CheckConstraint("low_attendance_percent BETWEEN 50 AND 100", name="low_percent_range"),
     )

@@ -9,11 +9,18 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.attendance.register import AttendanceStatus, AttendanceSummary, StudentMark
+from app.domain.attendance.register import (
+    AttendanceStatus,
+    AttendanceSummary,
+    RegisterPeriod,
+    RegisterSettings,
+    StudentMark,
+)
 from app.domain.attendance.staff import AttendanceSettings, CheckInStatus, Site, StaffCheckIn
 from app.domain.shared.errors import Conflict
 from app.infrastructure.persistence.models.attendance import (
     AttendanceSettingsRow,
+    RegisterSettingsRow,
     StaffCheckInRow,
     StudentMarkRow,
 )
@@ -33,6 +40,7 @@ def _mark(row: StudentMarkRow) -> StudentMark:
         status=AttendanceStatus(row.status),
         marked_by=row.marked_by,
         marked_at=row.marked_at,
+        period=RegisterPeriod(row.period),
         note=row.note,
         corrected_by=row.corrected_by,
         corrected_at=row.corrected_at,
@@ -123,12 +131,69 @@ class SqlAttendanceRepository:
 
     # ---- student marks -------------------------------------------------------------------
 
-    async def marks_for_class_day(self, class_id: UUID, day: date) -> list[StudentMark]:
+    async def register_settings(self) -> RegisterSettings | None:
+        row = await self._s.get(RegisterSettingsRow, self._tid)
+        if row is None:
+            return None
+        return RegisterSettings(
+            registers_per_day=row.registers_per_day,
+            absence_alerts=row.absence_alerts,
+            alert_after_absences=row.alert_after_absences,
+            low_attendance_percent=row.low_attendance_percent,
+        )
+
+    async def save_register_settings(self, settings: RegisterSettings) -> None:
+        values = {
+            "registers_per_day": settings.registers_per_day,
+            "absence_alerts": settings.absence_alerts,
+            "alert_after_absences": settings.alert_after_absences,
+            "low_attendance_percent": settings.low_attendance_percent,
+        }
+        stmt = pg_insert(RegisterSettingsRow).values(tenant_id=self._tid, **values)
+        await self._s.execute(stmt.on_conflict_do_update(index_elements=["tenant_id"], set_=values))
+
+    async def recent_statuses(
+        self, student_ids: set[UUID], *, upto: date, limit: int
+    ) -> dict[UUID, list[AttendanceStatus]]:
+        if not student_ids:
+            return {}
+        ranked = (
+            select(
+                StudentMarkRow.student_id,
+                StudentMarkRow.status,
+                func.row_number()
+                .over(
+                    partition_by=StudentMarkRow.student_id,
+                    order_by=(StudentMarkRow.day.desc(), StudentMarkRow.period.asc()),
+                )
+                .label("n"),
+            )
+            .where(
+                StudentMarkRow.tenant_id == self._tid,
+                StudentMarkRow.student_id.in_(student_ids),
+                StudentMarkRow.day <= upto,
+            )
+            .subquery()
+        )
+        rows = await self._s.execute(
+            select(ranked.c.student_id, ranked.c.status)
+            .where(ranked.c.n <= limit)
+            .order_by(ranked.c.student_id, ranked.c.n)
+        )
+        found: dict[UUID, list[AttendanceStatus]] = {}
+        for student_id, status in rows.all():
+            found.setdefault(student_id, []).append(AttendanceStatus(status))
+        return found
+
+    async def marks_for_class_day(
+        self, class_id: UUID, day: date, period: RegisterPeriod = RegisterPeriod.MORNING
+    ) -> list[StudentMark]:
         rows = await self._s.scalars(
             select(StudentMarkRow).where(
                 StudentMarkRow.tenant_id == self._tid,
                 StudentMarkRow.class_id == class_id,
                 StudentMarkRow.day == day,
+                StudentMarkRow.period == period.value,
             )
         )
         return [_mark(r) for r in rows]
@@ -150,18 +215,25 @@ class SqlAttendanceRepository:
                         "status": m.status.value,
                         "marked_by": m.marked_by,
                         "marked_at": m.marked_at,
+                        "period": m.period.value,
                         "note": m.note,
                     }
                     for m in marks
                 ]
             )
-            .on_conflict_do_nothing(constraint="uq_attendance_student_marks_student_day")
+            .on_conflict_do_nothing(constraint="uq_attendance_student_marks_student_day_period")
             .returning(StudentMarkRow.student_id)
         )
         inserted = set((await self._s.scalars(stmt)).all())
         return [m.student_id for m in marks if m.student_id not in inserted]
 
-    async def get_mark(self, class_id: UUID, student_id: UUID, day: date) -> StudentMark | None:
+    async def get_mark(
+        self,
+        class_id: UUID,
+        student_id: UUID,
+        day: date,
+        period: RegisterPeriod = RegisterPeriod.MORNING,
+    ) -> StudentMark | None:
         row = await self._s.scalar(
             select(StudentMarkRow)
             .where(
@@ -169,6 +241,7 @@ class SqlAttendanceRepository:
                 StudentMarkRow.class_id == class_id,
                 StudentMarkRow.student_id == student_id,
                 StudentMarkRow.day == day,
+                StudentMarkRow.period == period.value,
             )
             .with_for_update()
         )
@@ -227,12 +300,13 @@ class SqlAttendanceRepository:
                             "status": m.status.value,
                             "marked_by": m.marked_by,
                             "marked_at": m.marked_at,
+                            "period": m.period.value,
                             "note": m.note,
                         }
                         for m in chunk
                     ]
                 )
-                .on_conflict_do_nothing(index_elements=["tenant_id", "student_id", "day"])
+                .on_conflict_do_nothing(index_elements=["tenant_id", "student_id", "day", "period"])
                 .returning(StudentMarkRow.id)
             )
             added += len(result.all())

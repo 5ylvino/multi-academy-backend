@@ -80,7 +80,8 @@ importer updated to map into it.
    academic record with historical results. Schemes are already per level since R1. Moving the
    importer's old cards onto historical records is part of R8, because a cutover in mid-session
    needs those earlier terms for the cumulative average, and the importer is reworked there.
-4. **R4 Attendance**: morning and afternoon sessions, thresholds as settings, absence alerts.
+4. **R4 Attendance** (done): morning and afternoon sessions, thresholds as settings, absence
+   alerts. The insights rules adopt the school's threshold in R7.
 5. **R5 Finance**: fee schedules, instalment plans, late fees, discounts, balance forward.
 6. **R6 Admission numbers, privacy and consent**: admission-number pattern, NDPA consent for the AI
    tutor, retention settings.

@@ -4,7 +4,7 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 30 Nov 2026 (domain redesign, steps R1 to R3 done). Next: R4 to R8 of
+Last updated: 30 Nov 2026 (domain redesign, steps R1 to R4 done). Next: R5 to R8 of
 `platform-api/docs/domain-redesign.md`, then the owner console frontend; hosting is the owner's decision.
 
 ---
@@ -112,8 +112,9 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `5f285a9` | Audit trail: every change recorded with who, what, field changes, request id, IP and device; append-only and RLS-protected; search, CSV export and plain-English labels for school leaders and owner staff; tests that fail when a new use case forgets to audit |
 | R2 (domain redesign) | Electives and subject combinations: subjects are core or elective (`PATCH /academics/subjects/{id}`); combinations name elective codes so one serves every senior level; per-session choices per student (combination plus extra electives) drive score sheets (`not_taking_subject`), CBT visibility, entry and notices, timetable elective blocks (parallel periods; core never overlaps) and each student's own week; promotion carries the combination to the next class's electives; timetable periods take validated meeting links (Zoom, Meet, Teams, Jitsi, Whereby) |
 | R3 (domain redesign) | Results settings per school (cumulative grading, class and subject positions printed or not, promotion pass mark used when the sheet gives none); affective and psychomotor traits (national defaults, editable, retired not deleted, domain fixed) rated 1-5 by the class teacher each term, frozen on the card at release and printed; academic record per student (released cards plus historical results from a previous school or earlier system, entered by leaders, voided with a reason, families see current ones) |
+| R4 (domain redesign) | Morning and afternoon registers (school setting: one or two a day; one mark per student per session; totals count sessions as report cards do); same-day absence notices to guardians; the class teacher told once when a student reaches the school's run of absences (excused breaks the run); low-attendance percentage flags summaries; register settings audited |
 
-**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0035`:
+**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0036`:
 
 1. `0001` foundation, identity, tenancy, platform
 2. `0002` school users, invites, academics
@@ -176,8 +177,10 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
     `WHERE NOT parallel`
 35. `0035` results settings, rated traits, ratings and historical results (RLS; the app deletes
     only ratings)
+36. `0036` register period on student marks (unique per student, day and period) and register
+    settings (RLS)
 
-**Quality at last run:** 781 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 784 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -224,8 +227,8 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
      meeting links on periods.
    - R3 **done**: results settings, conduct and skills ratings, academic record with
      historical results.
-   - R4 next: attendance sessions (morning and afternoon), thresholds and absence alerts.
-   - R5 to R8: fee schedules and instalment plans, admission-number pattern and NDPA consent,
+   - R4 **done**: morning and afternoon registers, absence alerts, low-attendance threshold.
+   - R5 next, then R6 to R8: fee schedules and instalment plans, admission-number pattern and NDPA consent,
      external exams (WAEC/NECO/JAMB/BECE), importer (old cards become historical records) and
      end-to-end pass.
 7. Frontends: owner console, then school app.
@@ -379,6 +382,8 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | Meeting links only to known services (Zoom, Meet, Teams, Jitsi, Whereby), https, no credentials or odd ports | A timetable reaches every student, so it must not become a way to send arbitrary links |
 | Historical results sit beside released report cards, never inside them | A released card is this school's own computed result; a copy of another school's document has different columns and no marks behind it, so mixing them would put holes in the live card |
 | Ratings and positions follow the school's settings at release time and then freeze | What a family saw stays as shown even if the settings change later |
+| Attendance totals count register sessions, not days | Nigerian report cards state "times present" out of "times school opened", and a school with two registers a day counts both |
+| Absence alerts go to guardians at once; the class teacher hears once per run of absences | Parents can act the same day; teachers aren't flooded, and an excused absence (the school already knows why) breaks the run |
 | The legacy importer only maps old data into this model | The owner's rule: the new design is chosen on merit and the old system never shapes it |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 

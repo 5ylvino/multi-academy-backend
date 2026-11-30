@@ -6,7 +6,13 @@ from datetime import date
 from typing import Protocol
 from uuid import UUID
 
-from app.domain.attendance.register import AttendanceSummary, StudentMark
+from app.domain.attendance.register import (
+    AttendanceStatus,
+    AttendanceSummary,
+    RegisterPeriod,
+    RegisterSettings,
+    StudentMark,
+)
 from app.domain.attendance.staff import AttendanceSettings, StaffCheckIn
 
 
@@ -17,13 +23,31 @@ class AttendanceRepository(Protocol):
         """Insert or update; raises Conflict if someone saved a newer version first."""
         ...
 
-    async def marks_for_class_day(self, class_id: UUID, day: date) -> list[StudentMark]: ...
+    async def register_settings(self) -> RegisterSettings | None: ...
+
+    async def save_register_settings(self, settings: RegisterSettings) -> None: ...
+
+    async def recent_statuses(
+        self, student_ids: set[UUID], *, upto: date, limit: int
+    ) -> dict[UUID, list[AttendanceStatus]]:
+        """Each student's latest marks up to and including ``upto``, newest first."""
+        ...
+
+    async def marks_for_class_day(
+        self, class_id: UUID, day: date, period: RegisterPeriod = RegisterPeriod.MORNING
+    ) -> list[StudentMark]: ...
 
     async def add_marks(self, marks: list[StudentMark]) -> list[UUID]:
         """Insert new marks; returns the student ids that already had a mark (skipped)."""
         ...
 
-    async def get_mark(self, class_id: UUID, student_id: UUID, day: date) -> StudentMark | None: ...
+    async def get_mark(
+        self,
+        class_id: UUID,
+        student_id: UUID,
+        day: date,
+        period: RegisterPeriod = RegisterPeriod.MORNING,
+    ) -> StudentMark | None: ...
 
     async def save_mark(self, mark: StudentMark) -> None: ...
 

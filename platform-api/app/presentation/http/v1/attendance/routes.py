@@ -16,8 +16,11 @@ from app.presentation.http.v1.attendance.schemas import (
     CheckInResponse,
     CorrectionRequest,
     KioskCodeResponse,
+    PeriodName,
     RegisterEntryResponse,
     RegisterResponse,
+    RegisterSettingsModel,
+    RegisterSettingsRequest,
     SiteModel,
     StaffRegisterRowResponse,
     StaffSettingsModel,
@@ -51,12 +54,37 @@ def _settings(view: SettingsView) -> StaffSettingsModel:
 # ---- student registers -------------------------------------------------------------------
 
 
+@router.get("/register-settings", response_model=RegisterSettingsModel)
+async def get_register_settings(
+    principal: SchoolPrincipal, uc: UseCasesDep
+) -> RegisterSettingsModel:
+    return RegisterSettingsModel.model_validate(await uc.student_registers.settings(principal))
+
+
+@router.patch("/register-settings", response_model=RegisterSettingsModel)
+async def update_register_settings(
+    body: RegisterSettingsRequest, principal: SchoolPrincipal, uc: UseCasesDep
+) -> RegisterSettingsModel:
+    view = await uc.student_registers.update_settings(
+        principal,
+        registers_per_day=body.registers_per_day,
+        absence_alerts=body.absence_alerts,
+        alert_after_absences=body.alert_after_absences,
+        low_attendance_percent=body.low_attendance_percent,
+    )
+    return RegisterSettingsModel.model_validate(view)
+
+
 @router.get("/classes/{class_id}/register", response_model=RegisterResponse)
 async def get_register(
-    class_id: UUID, principal: SchoolPrincipal, uc: UseCasesDep, day: DayQuery = None
+    class_id: UUID,
+    principal: SchoolPrincipal,
+    uc: UseCasesDep,
+    day: DayQuery = None,
+    period: Annotated[PeriodName, Query()] = "morning",
 ) -> RegisterResponse:
     return RegisterResponse.model_validate(
-        await uc.student_registers.register(principal, class_id, day)
+        await uc.student_registers.register(principal, class_id, day, period)
     )
 
 
@@ -73,6 +101,7 @@ async def submit_register(
         class_id,
         body.day,
         [MarkInput(student_id=e.student_id, status=e.status, note=e.note) for e in body.entries],
+        body.period,
     )
     return SubmitRegisterResponse.model_validate(result)
 
@@ -88,6 +117,7 @@ async def correct_mark(
         student_id=body.student_id,
         status=body.status,
         reason=body.reason,
+        period=body.period,
     )
     return RegisterEntryResponse.model_validate(entry)
 

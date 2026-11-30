@@ -158,3 +158,34 @@ def test_location_matching() -> None:
     with pytest.raises(ValidationFailed) as away:
         required.match_site(6.60, 3.30)
     assert away.value.code == "outside_site"
+
+
+def test_register_settings_and_absent_runs() -> None:
+    from app.domain.attendance.register import (
+        AttendanceStatus as S,
+    )
+    from app.domain.attendance.register import (
+        RegisterPeriod,
+        RegisterSettings,
+        absent_run,
+        parse_period,
+    )
+
+    one = RegisterSettings()
+    with pytest.raises(ValidationFailed):
+        one.allows(RegisterPeriod.AFTERNOON)
+    two = one.changed(registers_per_day=2)
+    two.allows(RegisterPeriod.AFTERNOON)
+    for bad in (
+        {"registers_per_day": 3},
+        {"alert_after_absences": 31},
+        {"low_attendance_percent": 40},
+    ):
+        with pytest.raises(ValidationFailed):
+            one.changed(**bad)  # type: ignore[arg-type]
+    assert parse_period(None) is RegisterPeriod.MORNING
+    with pytest.raises(ValidationFailed):
+        parse_period("evening")
+    assert absent_run([S.ABSENT, S.ABSENT, S.PRESENT, S.ABSENT]) == 2
+    assert absent_run([S.ABSENT, S.EXCUSED, S.ABSENT]) == 1
+    assert absent_run([]) == 0
