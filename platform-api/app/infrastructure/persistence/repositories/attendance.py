@@ -209,6 +209,35 @@ class SqlAttendanceRepository:
             excused=counts.get("excused", 0),
         )
 
+    async def import_marks(self, marks: list[StudentMark]) -> int:
+        added = 0
+        for start in range(0, len(marks), 1000):
+            chunk = marks[start : start + 1000]
+            result = await self._s.execute(
+                pg_insert(StudentMarkRow)
+                .values(
+                    [
+                        {
+                            "tenant_id": self._tid,
+                            "day": m.day,
+                            "id": m.id,
+                            "class_id": m.class_id,
+                            "session_id": m.session_id,
+                            "student_id": m.student_id,
+                            "status": m.status.value,
+                            "marked_by": m.marked_by,
+                            "marked_at": m.marked_at,
+                            "note": m.note,
+                        }
+                        for m in chunk
+                    ]
+                )
+                .on_conflict_do_nothing(index_elements=["tenant_id", "student_id", "day"])
+                .returning(StudentMarkRow.id)
+            )
+            added += len(result.all())
+        return added
+
     async def student_summaries(
         self, student_ids: set[UUID], start: date, end: date
     ) -> dict[UUID, AttendanceSummary]:

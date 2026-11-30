@@ -103,6 +103,7 @@ from app.use_cases.insights.at_risk import AtRisk
 from app.use_cases.insights.comments import CommentDrafts
 from app.use_cases.inventory.stock import Inventory
 from app.use_cases.library.service import Library
+from app.use_cases.migration.importer import LegacyImporter
 from app.use_cases.operations.clinic import Clinic
 from app.use_cases.operations.gate import Gate
 from app.use_cases.operations.hostel import Hostels
@@ -213,6 +214,7 @@ class UseCases:
     tutor: AiTutor
     video_guides: VideoGuides
     teacher_tutoring: TeacherTutoring
+    legacy_importer: LegacyImporter
     at_risk: AtRisk
     comment_drafts: CommentDrafts
     consent_slips: ConsentSlips
@@ -651,6 +653,7 @@ def build_container(
         ),
         video_guides=guides,
         teacher_tutoring=TeacherTutoring(uow_factory=uow, clock=clock),
+        legacy_importer=LegacyImporter(uow_factory=uow, clock=clock),
         at_risk=AtRisk(uow_factory=uow, school_time=school_time),
         comment_drafts=CommentDrafts(
             uow_factory=uow,

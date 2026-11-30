@@ -38,6 +38,7 @@ from app.infrastructure.persistence.repositories.identity import (
 )
 from app.infrastructure.persistence.repositories.inventory import SqlInventoryRepository
 from app.infrastructure.persistence.repositories.library import SqlLibraryRepository
+from app.infrastructure.persistence.repositories.migration import SqlLegacyIdRepository
 from app.infrastructure.persistence.repositories.online_payments import (
     SqlOnlinePaymentRepository,
 )
@@ -135,6 +136,7 @@ class SqlAlchemyUnitOfWork:
         self.planning = SqlPlanningRepository(s, self._scope)
         self.library = SqlLibraryRepository(s, self._scope)
         self.tutoring = SqlTutoringRepository(s, self._scope)
+        self.legacy_ids = SqlLegacyIdRepository(s, self._scope)
         self.video_guides = SqlVideoGuideRepository(s)
         self.consent = SqlConsentRepository(s, self._scope)
         return self

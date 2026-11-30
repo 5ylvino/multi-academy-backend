@@ -758,3 +758,27 @@ Needs the `tutoring.teachers` platform flag (off by default). Fees are recorded 
   role. `GET /users?q=` also finds people by exact admission number.
 - Passwords from the old system (scrypt, written by its Node service) still work, and are replaced
   with Argon2id at the first sign-in.
+
+## Bringing a school over from the old system
+
+```bash
+# The school must exist here first (registered and verified). Dry run, then save:
+MASMS_LEGACY_DSN=postgresql://reader@old-host/school_db \
+  uv run python -m app.presentation.cli legacy-import --school greenfield
+MASMS_LEGACY_DSN=... uv run python -m app.presentation.cli legacy-import --school greenfield --commit
+```
+
+- Reads the old school's database in one read-only `REPEATABLE READ` snapshot; nothing is written
+  there. The connection string comes from `MASMS_LEGACY_DSN` or a prompt, never the command line,
+  and is shown without its password in errors. Use a read-only database user.
+- Brings over people, sessions and terms, classes, subjects (with their classes and teachers),
+  class lists (into the current session), parent links and attendance. People already here are
+  matched by email. Old passwords keep working; anyone without one is left pending for an invite.
+  Archived people come over disabled.
+- Without `--commit` everything is checked and the JSON report printed, then rolled back. The
+  run is one transaction: it saves all or nothing. Exit code 1 if any row was rejected.
+- `legacy_id_map` remembers which old id became which new one, so the command can be run again
+  (after fixing old data, or just before cutover) and only brings over what's new.
+- What can't be mapped (unknown roles or levels, unreadable dates, attendance outside every
+  session) is listed with the reason instead of guessed. The run is audited as
+  `migration.school_imported` with counts only.

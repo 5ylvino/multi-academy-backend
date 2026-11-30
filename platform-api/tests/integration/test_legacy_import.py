@@ -1,0 +1,275 @@
+"""Bringing a school over from the old system (one Postgres database per school).
+
+The old school's tables are built in their own schema of the test database, exactly as the old
+system's migrations create them, and read through the real adapter.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+
+import asyncpg
+import httpx
+import pytest
+
+from app.domain.shared.errors import NotFound
+from app.infrastructure.container import Container
+from app.infrastructure.legacy.source import PostgresLegacySource, asyncpg_dsn, redact
+from app.use_cases.migration.importer import ImportReport
+from tests.integration.conftest import Mailbox
+from tests.integration.helpers import bearer, register_and_verify
+
+pytestmark = pytest.mark.integration
+
+SIGN_IN = "/api/v1/auth/sign-in"
+# The old system's scrypt hash of "Secret#123".
+LEGACY = (
+    "scrypt$14$8$1$d353b09b1460914a80b79b75852367ed$Ry7x+BUiJPede2q3VUocpi69yY45soos8VVGIMSg7yY="
+)
+
+OLD_SCHEMA = """
+CREATE TABLE users (
+  id varchar(64) PRIMARY KEY, email varchar(255) NOT NULL UNIQUE, name varchar(255) NOT NULL,
+  phone varchar(32) NULL, major varchar(128) NULL, password_hash varchar(255) NOT NULL,
+  roles TEXT NOT NULL, permissions TEXT NOT NULL DEFAULT '[]',
+  capabilities TEXT NOT NULL DEFAULT '[]', is_active boolean NOT NULL DEFAULT true,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  archived_at TIMESTAMP NULL, school_level varchar(32) NULL, gender varchar(16) NULL,
+  admission_no varchar(12) NULL
+);
+CREATE TABLE academic_sessions (
+  id varchar(64) PRIMARY KEY, name varchar(128) NOT NULL, start_date varchar(32) NULL,
+  end_date varchar(32) NULL, is_current boolean NOT NULL DEFAULT false,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_terms (
+  id varchar(64) PRIMARY KEY, session_id varchar(64) NOT NULL, name varchar(64) NOT NULL,
+  code varchar(32) NOT NULL, start_date varchar(32) NULL, end_date varchar(32) NULL,
+  is_current boolean NOT NULL DEFAULT false,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_classes (
+  id varchar(64) PRIMARY KEY, name varchar(255) NOT NULL, code varchar(64) NOT NULL,
+  school_level varchar(32) NOT NULL, class_teacher_id varchar(64) NULL, capacity int NULL,
+  is_active boolean NOT NULL DEFAULT true, archived_at TIMESTAMP NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_subjects (
+  id varchar(64) PRIMARY KEY, name varchar(255) NOT NULL, code varchar(64) NOT NULL,
+  school_level varchar(32) NOT NULL, class_ids TEXT NULL,
+  is_active boolean NOT NULL DEFAULT true, archived_at TIMESTAMP NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_class_teacher_links (
+  id varchar(64) PRIMARY KEY, class_id varchar(64) NOT NULL, teacher_id varchar(64) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_subject_teacher_links (
+  id varchar(64) PRIMARY KEY, subject_id varchar(64) NOT NULL, teacher_id varchar(64) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE parent_student_links (
+  id varchar(64) PRIMARY KEY, parent_id varchar(64) NOT NULL, student_id varchar(64) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE student_class_enrollments (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL, class_id varchar(64) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE attendance_students (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL, class_id varchar(64) NULL,
+  date varchar(32) NOT NULL, status varchar(32) NOT NULL, notes text NULL,
+  marked_by varchar(64) NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+OLD_DATA = """
+INSERT INTO users (id, email, name, phone, password_hash, roles, is_active, archived_at,
+                   school_level, gender, admission_no, created_at) VALUES
+  ('u-dir', 'h@legacy.ng', 'Ngozi Eze', NULL, '{LEGACY}', '["owner"]', true, NULL, NULL,
+   NULL, NULL, '2024-01-01'),
+  ('u-t', 't@old.ng', 'Tunde  Bello', '0803 555 0101', '{LEGACY}', '["teacher"]', true, NULL,
+   'primary', 'M', NULL, '2024-01-02'),
+  ('u-s1', 'ada@old.ng', 'Ada Obi', NULL, '{LEGACY}', '["student"]', true, NULL, 'primary',
+   'female', '2023/0042', '2024-01-03'),
+  ('u-s2', 'old@old.ng', 'Left Long Ago', NULL, '{LEGACY}', '["student"]', true,
+   '2025-01-01', 'primary', NULL, NULL, '2024-01-04'),
+  ('u-p', 'p@old.ng', 'Mrs Obi', NULL, '$2b$10$bcryptnotusable', '["parent"]', true, NULL,
+   NULL, NULL, NULL, '2024-01-05'),
+  ('u-x', 'cook@old.ng', 'Cook', NULL, '{LEGACY}', '["cook"]', true, NULL, NULL, NULL, NULL,
+   '2024-01-06'),
+  ('u-bad', 'not-an-email', 'Bad', NULL, '{LEGACY}', '["student"]', true, NULL, NULL, NULL,
+   NULL, '2024-01-07');
+INSERT INTO academic_sessions (id, name, start_date, end_date, is_current) VALUES
+  ('s-1', '2025/2026', '2025-09-01', '2026-07-31', true);
+INSERT INTO academic_terms (id, session_id, name, code, start_date, end_date, is_current) VALUES
+  ('t-1', 's-1', 'First Term', 'first', '2025-09-08', '2025-12-12', false),
+  ('t-2', 's-1', 'Second Term', '2nd', '05/01/2026', '10/04/2026', false),
+  ('t-3', 's-1', 'Third Term', 'third', '2026-04-27', '2026-07-24', true),
+  ('t-x', 's-gone', 'Orphan', 'first', NULL, NULL, false);
+INSERT INTO academic_classes (id, name, code, school_level, class_teacher_id, capacity) VALUES
+  ('c-1', 'Primary 3', 'P3', 'primary', NULL, 30),
+  ('c-2', 'Moon Class', 'MOON', 'university', NULL, NULL);
+INSERT INTO academic_class_teacher_links (id, class_id, teacher_id) VALUES ('ct', 'c-1', 'u-t');
+INSERT INTO academic_subjects (id, name, code, school_level, class_ids) VALUES
+  ('sub-1', 'Mathematics', 'MTH', 'primary', '["c-1"]');
+INSERT INTO academic_subject_teacher_links (id, subject_id, teacher_id) VALUES
+  ('st', 'sub-1', 'u-t');
+INSERT INTO parent_student_links (id, parent_id, student_id) VALUES ('ps', 'u-p', 'u-s1');
+INSERT INTO student_class_enrollments (id, student_id, class_id) VALUES ('e1', 'u-s1', 'c-1');
+INSERT INTO attendance_students (id, student_id, class_id, date, status, created_at) VALUES
+  ('a1', 'u-s1', 'c-1', '2026-05-04', 'present', '2026-05-04'),
+  ('a2', 'u-s1', 'c-1', '05/05/2026', 'absent', '2026-05-05'),
+  ('a3', 'u-s1', NULL, '2026-05-06', 'late', '2026-05-06'),
+  ('a4', 'u-s1', 'c-1', '2026-05-07', 'holiday', '2026-05-07'),
+  ('a5', 'u-s1', 'c-1', '2019-01-01', 'present', '2026-05-08'),
+  ('a6', 'u-gone', 'c-1', '2026-05-04', 'present', '2026-05-09');
+""".replace("{LEGACY}", LEGACY)
+
+
+@pytest.fixture
+async def old_school(owner_dsn: str) -> AsyncIterator[str]:
+    """A DSN that reads an old school's tables (built in their own schema)."""
+    conn = await asyncpg.connect(owner_dsn)
+    try:
+        await conn.execute("DROP SCHEMA IF EXISTS legacy_src CASCADE; CREATE SCHEMA legacy_src")
+        await conn.execute("SET search_path = legacy_src")
+        await conn.execute(OLD_SCHEMA)
+        await conn.execute(OLD_DATA)
+        yield f"{owner_dsn}?search_path=legacy_src"
+    finally:
+        await conn.execute("DROP SCHEMA IF EXISTS legacy_src CASCADE")
+        await conn.close()
+
+
+async def _run(container: Container, dsn: str, *, commit: bool) -> ImportReport:
+    async with PostgresLegacySource.open(dsn) as source:
+        return await container.use_cases.legacy_importer.run(
+            school_slug="legacy", source=source, commit=commit
+        )
+
+
+async def test_a_school_comes_over_from_the_old_system(
+    client: httpx.AsyncClient,
+    container: Container,
+    mailbox: Mailbox,
+    old_school: str,
+    owner_dsn: str,
+) -> None:
+    d = await register_and_verify(client, container, mailbox, slug="legacy", email="h@legacy.ng")
+    h = bearer(d)
+
+    # A dry run checks everything and saves nothing.
+    dry = await _run(container, old_school, commit=False)
+    assert not dry.committed
+    assert dry.source_counts["users"] == 7
+    users = dry.kinds["users"]
+    assert (users.read, users.imported, users.matched, users.rejected_count) == (7, 4, 1, 2)
+    assert any("cook@old.ng" in r for r in users.rejected)
+    assert any("not-an-email" in r for r in users.rejected)
+    assert any("p@old.ng" in n and "invitation" in n for n in users.notes)
+    listed = await client.get("/api/v1/users?q=old.ng", headers=h)
+    assert listed.json()["items"] == []
+
+    # The real run.
+    report = await _run(container, old_school, commit=True)
+    assert report.committed
+    k = report.kinds
+    assert (k["sessions"].imported, k["terms"].imported, k["terms"].rejected_count) == (1, 3, 1)
+    assert (k["classes"].imported, k["classes"].rejected_count) == (1, 1)
+    assert k["subjects"].imported == 1
+    assert k["enrolments"].imported == 1
+    assert k["guardians"].imported == 1
+    att = k["attendance"]
+    assert (att.read, att.imported, att.rejected_count) == (6, 3, 3), att.rejected
+
+    # People: the student keeps the old password and signs in with the admission number.
+    signed = await client.post(
+        SIGN_IN, json={"school": "legacy", "admission_no": "2023/0042", "password": "Secret#123"}
+    )
+    assert signed.status_code == 200, signed.text
+    conn = await asyncpg.connect(owner_dsn)
+    try:
+        await conn.execute("SELECT set_config('app.rls_bypass', 'on', false)")
+        rows = {
+            r["email"]: r
+            for r in await conn.fetch(
+                "SELECT email, status, roles, password_hash FROM school_users "
+                "WHERE email LIKE '%@old.ng'"
+            )
+        }
+        assert rows["ada@old.ng"]["password_hash"].startswith("$argon2id$")  # upgraded
+        assert rows["old@old.ng"]["status"] == "disabled"
+        assert rows["p@old.ng"]["status"] == "pending"
+        assert set(rows["t@old.ng"]["roles"]) == {"subject_teacher"}
+        profile = await conn.fetchrow(
+            "SELECT p.gender, p.phone FROM school_user_profiles p "
+            "JOIN school_users u ON u.id = p.user_id WHERE u.email = 't@old.ng'"
+        )
+        assert (profile["gender"], profile["phone"]) == ("male", "+2348035550101")
+        marks = await conn.fetch("SELECT day, status FROM attendance_student_marks ORDER BY day")
+        assert [m["status"] for m in marks] == ["present", "absent", "late"]
+        mapped = await conn.fetchval("SELECT count(*) FROM legacy_id_map")
+        assert mapped > 0
+        current = await conn.fetchval("SELECT code FROM academic_terms WHERE is_current")
+        assert current == "third"
+    finally:
+        await conn.close()
+
+    # Structure is usable straight away.
+    classes = (await client.get("/api/v1/academics/classes", headers=h)).json()
+    p3 = next(c for c in classes if c["code"] == "P3")
+    assert p3["class_teacher_id"] is not None
+
+    # Running it again brings nothing new over.
+    again = await _run(container, old_school, commit=True)
+    assert all(k.imported == 0 for k in again.kinds.values()), {
+        n: k.imported for n, k in again.kinds.items()
+    }
+    assert again.kinds["users"].already == 5
+    assert again.kinds["attendance"].already == 3
+
+    trail = await client.get("/api/v1/audit-events?limit=100", headers=h)
+    assert "migration.school_imported" in {e["action"] for e in trail.json()["items"]}
+
+
+async def test_an_unknown_school_is_refused(container: Container, old_school: str) -> None:
+    with pytest.raises(NotFound):
+        await _run(container, old_school, commit=False)
+
+
+async def test_older_databases_without_later_columns(owner_dsn: str) -> None:
+    conn = await asyncpg.connect(owner_dsn)
+    try:
+        await conn.execute("DROP SCHEMA IF EXISTS legacy_v1 CASCADE; CREATE SCHEMA legacy_v1")
+        await conn.execute(
+            """
+            CREATE TABLE legacy_v1.users (
+              id varchar(64) PRIMARY KEY, email varchar(255) NOT NULL, name varchar(255) NOT NULL,
+              phone varchar(32) NULL, password_hash varchar(255) NOT NULL, roles TEXT NOT NULL,
+              is_active boolean NOT NULL DEFAULT true,
+              created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            INSERT INTO legacy_v1.users (id, email, name, password_hash, roles)
+            VALUES ('1', 'a@b.ng', 'A', 'x', '["student"]');
+            """
+        )
+        async with PostgresLegacySource.open(f"{owner_dsn}?search_path=legacy_v1") as source:
+            (user,) = await source.users()
+            assert (user.archived, user.gender, user.admission_no) == (False, None, None)
+            assert await source.classes() == []
+            assert await source.guardians() == []
+            assert [b async for b in source.attendance(10)] == []
+            assert await source.counts() == {"users": 1}
+            # The snapshot is read-only.
+            with pytest.raises(asyncpg.ReadOnlySQLTransactionError):
+                await source._conn.execute("DELETE FROM legacy_v1.users")
+    finally:
+        await conn.execute("DROP SCHEMA IF EXISTS legacy_v1 CASCADE")
+        await conn.close()
+
+
+def test_connection_strings_are_never_shown_with_a_password() -> None:
+    assert redact("postgresql://me:s3cret@db:5432/x") == "postgresql://me:***@db:5432/x"
+    assert asyncpg_dsn("postgresql+asyncpg://me@db/x") == "postgresql://me@db/x"

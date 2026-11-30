@@ -32,6 +32,7 @@ from app.domain.identity.repositories import (
 from app.domain.identity.roles import Realm
 from app.domain.inventory.repositories import InventoryRepository
 from app.domain.library.repositories import LibraryRepository
+from app.domain.migration.repositories import LegacyIdRepository
 from app.domain.operations.repositories import (
     ClinicRepository,
     GateRepository,
@@ -363,6 +364,9 @@ class UnitOfWork(Protocol):
 
     @property
     def tutoring(self) -> TutoringRepository: ...
+
+    @property
+    def legacy_ids(self) -> LegacyIdRepository: ...
 
     @property
     def video_guides(self) -> VideoGuideRepository: ...

@@ -128,6 +128,7 @@ ACTIONS: MappingProxyType[str, ActionInfo] = MappingProxyType(
         "people.record_changed": ActionInfo("Changed a person's school record", _P),
         "people.student_added": ActionInfo("Added a student", _P),
         "people.student_password_reset": ActionInfo("Reset a student's password", _S),
+        "migration.school_imported": ActionInfo("Brought the school over from the old system", _PL),
         "consent.slip_drafted": ActionInfo("Drafted a consent slip", _C),
         "consent.slip_updated": ActionInfo("Changed a consent slip", _C),
         "consent.slip_sent": ActionInfo("Sent a consent slip to parents", _C),

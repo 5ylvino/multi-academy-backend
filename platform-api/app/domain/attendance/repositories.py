@@ -31,6 +31,11 @@ class AttendanceRepository(Protocol):
         self, student_id: UUID, start: date, end: date
     ) -> AttendanceSummary: ...
 
+    async def import_marks(self, marks: list[StudentMark]) -> int:
+        """Insert marks brought over from another system, skipping any student and day already
+        marked. Returns how many were added."""
+        ...
+
     async def student_summaries(
         self, student_ids: set[UUID], start: date, end: date
     ) -> dict[UUID, AttendanceSummary]:
