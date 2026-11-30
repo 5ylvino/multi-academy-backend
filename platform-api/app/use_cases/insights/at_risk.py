@@ -27,7 +27,7 @@ from app.domain.insights.risk import (
     fail_cutoff,
     rank,
 )
-from app.domain.shared.errors import Conflict, NotFound, PermissionDenied
+from app.domain.shared.errors import NotFound, PermissionDenied, ValidationFailed
 from app.use_cases.academics.sections import scope_of
 from app.use_cases.shared.ports import SchoolTime, Scope, UnitOfWork, UnitOfWorkFactory
 from app.use_cases.shared.principal import Principal
@@ -149,7 +149,9 @@ class AtRisk:
         async with self._uow_factory(Scope.tenant(tenant_id), read_only=True) as uow:
             term = await uow.academics.current_term()
             if term is None:
-                raise Conflict("The school hasn't started this term yet.", code="no_current_term")
+                raise ValidationFailed(
+                    "The school hasn't started this term yet.", code="no_current_term"
+                )
             classes = await self._classes(uow, actor, class_id)
             class_of: dict[UUID, SchoolClass] = {}
             for cls in classes:

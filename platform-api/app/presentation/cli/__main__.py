@@ -15,11 +15,13 @@ Commands:
       minutes).
   legacy-import --school SLUG [--commit]
       Bring one school over from the old system: people (keeping their old passwords),
-      sessions and terms, classes, subjects, teachers, enrolments, parent links and
-      attendance. The old database's connection string is read from MASMS_LEGACY_DSN or
-      prompted (never passed as an argument). Without --commit it is a dry run: everything
-      is checked and the report printed, then rolled back. Safe to run again; what was
-      already brought over is skipped. Prints a JSON report; exits 1 if any row was rejected.
+      sessions and terms, classes, subjects, teachers, enrolments, parent links,
+      attendance, approved report cards and each student's fee balance (brought forward;
+      scholarships and refunds are listed for the bursar). The old database's connection
+      string is read from MASMS_LEGACY_DSN or prompted (never passed as an argument).
+      Without --commit it is a dry run: everything is checked and the report printed, then
+      rolled back. Safe to run again; what was already brought over is skipped. Prints a
+      JSON report; exits 1 if any row was rejected.
 """
 
 from __future__ import annotations

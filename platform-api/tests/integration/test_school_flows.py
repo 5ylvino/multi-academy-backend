@@ -178,3 +178,19 @@ async def test_missing_token_and_validation_problem_shape(client: httpx.AsyncCli
     bad = await client.post("/api/v1/schools", json={"school_name": "x"})
     assert bad.status_code == 422
     assert bad.json()["code"] == "validation_failed"
+
+
+async def test_a_new_school_without_a_term_gets_one_clear_answer(
+    client: httpx.AsyncClient, container: Container, mailbox: Mailbox
+) -> None:
+    """Screens that need the current term all say so the same way, so the app can show one
+    "set up your first term" prompt."""
+    d = await register_and_verify(client, container, mailbox, slug="noterm", email="h@noterm.ng")
+    h = bearer(d)
+    for path in (
+        "/api/v1/finance/budgets",
+        "/api/v1/lesson-notes",
+        "/api/v1/timetables/me",
+    ):
+        r = await client.get(path, headers=h)
+        assert (r.status_code, r.json()["code"]) == (422, "no_current_term"), (path, r.text)

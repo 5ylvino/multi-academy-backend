@@ -293,8 +293,10 @@ class Spending:
             term = await (
                 uow.academics.get_term(term_id) if term_id else uow.academics.current_term()
             )
+            if term is None and term_id:
+                raise NotFound("Term not found.")
             if term is None:
-                raise NotFound("Term not found. Set the current term first.")
+                raise ValidationFailed("Set the current term first.", code="no_current_term")
             currency = (await load_settings(uow, tenant_id)).currency
             budgets = {b.category_id: b for b in await uow.spending.budgets_for_term(term.id)}
             spend = await uow.spending.spend_by_category(term.id, currency)

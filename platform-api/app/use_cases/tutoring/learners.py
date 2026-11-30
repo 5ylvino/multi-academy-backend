@@ -86,7 +86,7 @@ async def learner_context(
         raise NotFound("Student not found.")
     term = await uow.academics.current_term()
     if term is None:
-        raise Conflict("Your school hasn't started this term yet.", code="no_current_term")
+        raise ValidationFailed("Your school hasn't started this term yet.", code="no_current_term")
     class_id = await uow.academics.class_of_student(learner_id, term.session_id)
     if class_id is None:
         raise Conflict("You haven't been put in a class yet.", code="not_in_class")

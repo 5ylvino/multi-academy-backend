@@ -4,7 +4,7 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 30 Nov 2026 (Phase 5c finished: oldest layouts, scholarships and refunds listed). Next: the final end-to-end pass over every flow.
+Last updated: 30 Nov 2026 (final backend end-to-end pass). Next: the owner console frontend; hosting is the owner's decision.
 
 ---
 
@@ -85,6 +85,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `e6afd4f` | School library: catalogue with ISBN check digits, copies with automatic or school barcodes (accession codes), lending by scanning with per-school loan period and limits for students and staff, no borrowing while a book is overdue, renewals (twice, borrowers may renew their own), returns, lost and withdrawn copies, a librarian's overdue list, borrowers' and parents' loan views, weekly overdue reminders to the student and parents from the worker; new `library:manage` and `library:read` permissions |
 | `a72c291` | Consent slips: leaders draft slips (trip, event, medical, media, other) for classes of one level in their section and send them, which fixes one reply per current student and tells the parents; parents agree or decline for their own child with a note and may change it until the reply-by time; students see theirs; leaders see every answer and class teachers their class's; reminders to parents who haven't answered (once a day); close and cancel (parents told); every answer and change audited |
 | `6ed5c10` | Hardening: owner-console tables (`platform_users`, `platform_mfa_factors`) moved to their own `console` schema; a separate `masms_console` database role is the only one that can lift school isolation (the app role is refused even with the bypass setting); the audit trail shows staff names to schools through a narrow view; production refuses to start without a distinct console database URL |
+| _this commit_ | Final backend pass: one answer (422 `no_current_term`) wherever a screen needs the current term, a test for it, and the import command's help brought up to date; see section 5 for what the pass checked |
 | `6244876` | Oldest old-system layouts (Phase 5c, finished): the import is tested end to end on a database exactly as the old InitTenant migration left it (people only, no academic or fee tables) and as Phase 1 left it (per-subject results, payments not linked to invoices, no advance credits or later columns), dry run, commit and re-run; active scholarships and completed refunds, which the old system kept beside invoices without netting, are read and listed per student in the `fee_balances` notes (set the scholarship up here; check the balance) while balances still match the old debtors list; runbook and README say what the bursar does with them |
 | `ad1772c` | Old results, fee balances and the cutover runbook (Phase 5c): `legacy-import` also brings approved report cards (from generated results, or grouped per-subject results in older databases), frozen and released here in the same shape as cards released here, marked `imported`, with positions and class figures worked out across the class, so old terms count towards cumulative results and promotion (cards never approved there are listed, not brought; a class and term that already has results here is never overwritten); and each student's balance at cutover (open invoices less what was paid against each, less advance credit) as one "brought forward" invoice or as credit, posted against a new `opening_balances` ledger account (new invoice kind `opening`, payment method `opening_balance`) so it never counts as this year's income or cash, voids and reversals go back the same way, nobody is notified, and the report gives totals to reconcile; report card PDFs print imported cards with a note; `docs/cutover-runbook.md`. Old layouts covered by tests: current (generated results, payments linked to invoices, advance credits) and oldest (per-subject results only, payments not linked to invoices, missing later columns and link tables). Refunds and scholarships are not netted into balances (the old system didn't either; see the next row) |
 | `d956c8d` | Import from the old system (Phase 5b): `legacy-import --school <slug> [--commit]` reads one old school database in a single read-only snapshot (connection string from `MASMS_LEGACY_DSN` or a prompt, never an argument; tolerates databases that predate later old-system columns or tables) and brings over people (matched by email to accounts already here; old scrypt passwords kept, others invited; archived people disabled; old role names mapped and unknown ones reported; admission number, gender and phone into the record; section staff placed by their old school level), sessions and terms (current term set), classes, subjects with their classes and teachers, class lists into the current session, parent links and attendance (streamed in batches); a dry run by default that checks everything then rolls back; the whole run is one transaction; a per-school old-to-new id map (`legacy_id_map`, RLS, insert-only) makes re-runs skip what came over; a JSON report with counts, rejects and notes; audited as `migration.school_imported` |
@@ -189,8 +190,18 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
      old-to-new id map so it can be re-run, and reports counts and rejects.
    - 5c **done**: old report cards, fee balances brought forward, and the cutover runbook
      (`platform-api/docs/cutover-runbook.md`). Hosting stays the owner's decision.
-5. **Final pass (owner's ask):** once everything is built, walk every flow end to end and make
-   each one smooth, with no rough edges.
+5. **Final pass (owner's ask):** walk every flow end to end and make each one smooth.
+   - Backend pass **done** (30 Nov 2026): migrations up, down to base and up again on an empty
+     database with no model drift (`alembic check`); API and outbox worker boot healthy; against
+     the running server, a new school signs up, verifies by emailed code and sets up two-step
+     sign-in, then every school GET route (103, filled with a real term, class, subject and
+     student) answers without a server error (403s only for plan features that are off by
+     default and student-only screens; 422s only where a query parameter is required); the real
+     `legacy-import` command, dry run then commit, brings a Phase 1 old database over and an
+     imported student signs in with their old password. Fixed: screens that need the current
+     term now all answer 422 `no_current_term` (budgets said 404, insights and tutor 409), with a
+     test; the CLI help now lists report cards and fee balances.
+   - Repeat the pass per screen once each frontend is wired to `/api/v1`.
 6. Frontends: owner console, then school app.
 
 Follow-ups noted:
