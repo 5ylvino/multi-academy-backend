@@ -66,3 +66,12 @@ class TotpFactor(Entity):
         if not self.confirmed:
             raise InvalidStateTransition("Finish setting up two-step verification first.")
         self.recovery_code_hashes = list(hashes)
+
+
+#: School roles that hold money, everyone's records or the school's settings. Their accounts
+#: always need a second factor; anyone else may turn it on.
+MFA_REQUIRED_SCHOOL_ROLES = frozenset({"director", "school_admin", "bursar", "it_admin"})
+
+
+def school_mfa_required(roles: frozenset[str] | set[str]) -> bool:
+    return bool(MFA_REQUIRED_SCHOOL_ROLES & set(roles))

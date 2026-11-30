@@ -13,7 +13,13 @@ import pytest
 
 from app.infrastructure.container import Container
 from tests.integration.conftest import Mailbox
-from tests.integration.helpers import SECTION_ROLES, bearer, register_and_verify, section_id
+from tests.integration.helpers import (
+    SECTION_ROLES,
+    bearer,
+    finish_school_auth,
+    register_and_verify,
+    section_id,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -56,8 +62,7 @@ async def _member(
         json={"token": mailbox.last_invite_token(email), "password": PASSWORD},
     )
     assert accepted.status_code == 200, accepted.text
-    body: dict[str, Any] = accepted.json()
-    return body
+    return await finish_school_auth(client, accepted.json(), email)
 
 
 async def _school(

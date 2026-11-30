@@ -79,6 +79,15 @@ class Mailbox:
                 return str(payload["token"])
         raise AssertionError(f"no invite was sent to {email}")
 
+    def last_reset_token(self, email: str) -> str:
+        for name, payload in reversed(self.events):
+            if name == "identity.password_reset_requested" and payload["email"] == email:
+                return str(payload["token"])
+        raise AssertionError(f"no reset link was sent to {email}")
+
+    def sent(self, name: str, email: str) -> int:
+        return sum(1 for n, p in self.events if n == name and p.get("email") == email)
+
 
 @pytest.fixture
 def settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
@@ -145,6 +154,8 @@ def mailbox(container: Container) -> Mailbox:
             for name in (
                 "tenancy.verification_code_issued",
                 "identity.user_invited",
+                "identity.password_reset_requested",
+                "identity.password_changed",
                 "subscriptions.invoice_issued",
                 "subscriptions.invoice_overdue",
                 "subscriptions.invoice_paid",

@@ -11,7 +11,12 @@ from app.domain.identity.events import UserCreated, UserLockedOut
 from app.domain.identity.permissions import PermissionSet
 from app.domain.identity.roles import Realm
 from app.domain.shared.entity import AggregateRoot
-from app.domain.shared.errors import AccountLocked, AuthenticationFailed, InvalidStateTransition
+from app.domain.shared.errors import (
+    AccountLocked,
+    AuthenticationFailed,
+    InvalidStateTransition,
+    ValidationFailed,
+)
 from app.domain.shared.ids import new_id
 from app.domain.shared.value_objects import EmailAddress
 
@@ -137,3 +142,25 @@ class UserAccount(AggregateRoot):
 
     def change_password_hash(self, new_hash: str) -> None:
         self.password_hash = new_hash
+
+    def reset_password(self, new_hash: str) -> None:
+        """A proven reset: the new password, and any lockout lifted."""
+        self.password_hash = new_hash
+        self.failed_login_count = 0
+        self.locked_until = None
+
+    def rename(self, full_name: str) -> None:
+        clean = " ".join(full_name.split())
+        if not 1 <= len(clean) <= 160:
+            raise ValidationFailed("Enter the person's name.", details={"field": "full_name"})
+        self.full_name = clean
+
+    def change_access(self, roles: frozenset[str], capabilities: frozenset[str]) -> None:
+        if not roles:
+            raise ValidationFailed("Give the person at least one role.", details={"field": "roles"})
+        if self.primary_owner and "director" not in roles:
+            raise InvalidStateTransition(
+                "The school owner always keeps the director role.", code="owner_keeps_director"
+            )
+        self.roles = roles
+        self.capabilities = capabilities

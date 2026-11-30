@@ -23,12 +23,19 @@ def _token(credentials: HTTPAuthorizationCredentials | None) -> str:
     return credentials.credentials
 
 
+async def _ensure_live(container: Container, principal: Principal) -> None:
+    """A signed-out or revoked session's access token stops working at once."""
+    if await container.use_cases.revocations.is_revoked(principal.session_family):
+        raise AuthenticationFailed("Your session has ended. Sign in again.", code="session_ended")
+
+
 async def school_principal(
     request: Request,
     container: Annotated[Container, Depends(get_container)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Principal:
     principal = Principal.from_claims(container.decode_access(_token(credentials), Realm.SCHOOL))
+    await _ensure_live(container, principal)
     runtime = await container.use_cases.tenant_runtime(principal.school_tenant_id)
     if runtime is None or not runtime.serving:
         raise TenantUnavailable(
@@ -43,7 +50,9 @@ async def platform_principal(
     container: Annotated[Container, Depends(get_container)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Principal:
-    return Principal.from_claims(container.decode_access(_token(credentials), Realm.PLATFORM))
+    principal = Principal.from_claims(container.decode_access(_token(credentials), Realm.PLATFORM))
+    await _ensure_live(container, principal)
+    return principal
 
 
 SchoolPrincipal = Annotated[Principal, Depends(school_principal)]

@@ -61,3 +61,5 @@ class CurrentUserResponse(ApiModel):
     permissions: list[str]
     primary_owner: bool
     last_login_at: datetime | None
+    mfa_enabled: bool
+    mfa_required: bool

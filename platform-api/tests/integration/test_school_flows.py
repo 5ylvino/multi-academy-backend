@@ -8,7 +8,7 @@ import pytest
 
 from app.infrastructure.container import Container
 from tests.integration.conftest import Mailbox
-from tests.integration.helpers import ADMIN_PASSWORD, bearer, register_and_verify
+from tests.integration.helpers import ADMIN_PASSWORD, bearer, register_and_verify, school_sign_in
 
 pytestmark = pytest.mark.integration
 
@@ -102,12 +102,8 @@ async def test_sign_in_refresh_rotation_and_reuse_detection(
     client: httpx.AsyncClient, container: Container, mailbox: Mailbox
 ) -> None:
     await register_and_verify(client, container, mailbox, slug="rotate", email="head@rotate.ng")
-    signin = await client.post(
-        "/api/v1/auth/sign-in",
-        json={"school": "rotate", "email": "HEAD@rotate.ng", "password": ADMIN_PASSWORD},
-    )
-    assert signin.status_code == 200, signin.text
-    first = signin.json()["refresh_token"]
+    # Emails match in any case; the director finishes with their authenticator code.
+    first = (await school_sign_in(client, "rotate", "HEAD@rotate.ng"))["refresh_token"]
 
     refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": first})
     assert refreshed.status_code == 200

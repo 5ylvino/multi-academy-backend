@@ -58,8 +58,21 @@ ACTIONS: MappingProxyType[str, ActionInfo] = MappingProxyType(
         "identity.mfa_recovery_code_used": ActionInfo("Signed in with a recovery code", _S),
         "identity.mfa_recovery_codes_regenerated": ActionInfo("Created new recovery codes", _S),
         "identity.mfa_reset": ActionInfo("Reset two-step verification", _S),
+        "identity.mfa_disabled": ActionInfo("Turned off two-step verification", _S),
+        "identity.sessions_ended_mfa_required": ActionInfo(
+            "Signed out to set up two-step verification", _S
+        ),
+        "identity.password_reset_requested": ActionInfo("Asked for a password reset link", _S),
+        "identity.password_reset": ActionInfo("Reset their password", _S),
+        "identity.password_changed": ActionInfo("Changed their password", _S),
+        "identity.device_signed_out": ActionInfo("Signed out a device", _S),
+        "identity.other_devices_signed_out": ActionInfo("Signed out other devices", _S),
         # People
         "school_user.invited": ActionInfo("Invited a user", _P),
+        "school_user.updated": ActionInfo("Changed a user's details or access", _P),
+        "school_user.deactivated": ActionInfo("Closed a user's account", _P),
+        "school_user.reactivated": ActionInfo("Reopened a user's account", _P),
+        "school_user.invite_resent": ActionInfo("Sent a new invitation", _P),
         "identity.invite_accepted": ActionInfo("Accepted an invitation", _P),
         "identity.guardian_linked": ActionInfo("Linked a parent to a student", _P),
         "identity.guardian_unlinked": ActionInfo("Removed a parent from a student", _P),

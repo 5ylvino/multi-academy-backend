@@ -5,9 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.domain.identity.events import RefreshTokenReuseDetected
+from app.domain.identity.mfa import school_mfa_required
 from app.domain.identity.roles import Realm
 from app.domain.identity.user import UserStatus
 from app.domain.shared.errors import AuthenticationFailed
+from app.use_cases.identity.revocations import SessionRevocations
 from app.use_cases.identity.session_issuer import ClientInfo, IssuedSession, SessionIssuer
 from app.use_cases.shared import audit
 from app.use_cases.shared.ports import Clock, Scope, SecretHasher, UnitOfWorkFactory
@@ -30,11 +32,13 @@ class RefreshSessionUseCase:
         secret_hasher: SecretHasher,
         issuer: SessionIssuer,
         clock: Clock,
+        revocations: SessionRevocations,
     ) -> None:
         self._uow_factory = uow_factory
         self._secret_hasher = secret_hasher
         self._issuer = issuer
         self._clock = clock
+        self._revocations = revocations
 
     async def __call__(self, cmd: RefreshCommand) -> IssuedSession:
         now = self._clock.now()
@@ -69,6 +73,7 @@ class RefreshSessionUseCase:
                     )
                 )
                 await uow.commit()
+                await self._revocations.revoke([current.family_id])
                 raise AuthenticationFailed(_EXPIRED)
 
             if not current.is_active(now):
@@ -83,11 +88,21 @@ class RefreshSessionUseCase:
                 await uow.enter_tenant(tenant.id)
 
             user = await uow.users.get(current.user_id)
+            ended = None
             if user is None or user.status is not UserStatus.ACTIVE:
+                ended = "identity.sessions_ended_inactive_account"
+            elif (
+                user.realm is Realm.SCHOOL
+                and school_mfa_required(user.roles)
+                and not (user.mfa_enabled)
+            ):
+                # Given a role that needs two-step verification: sign in again to set it up.
+                ended = "identity.sessions_ended_mfa_required"
+            if user is None or ended is not None:
                 await uow.sessions.revoke_family(current.family_id, now)
                 uow.audit(
                     audit.system(
-                        "identity.sessions_ended_inactive_account",
+                        ended or "identity.sessions_ended_inactive_account",
                         target_type="user",
                         target_id=current.user_id,
                         tenant_id=current.tenant_id,
@@ -95,6 +110,7 @@ class RefreshSessionUseCase:
                     )
                 )
                 await uow.commit()
+                await self._revocations.revoke([current.family_id])
                 raise AuthenticationFailed(_EXPIRED)
 
             issued, successor = await self._issuer.issue(

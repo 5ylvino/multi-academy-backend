@@ -1,8 +1,11 @@
-"""Two-step verification for owner-console staff: authenticator app plus recovery codes.
+"""Two-step verification: authenticator app plus recovery codes, for both realms.
 
 Sign-in becomes two steps. A correct password returns a short-lived, single-use challenge
-instead of a session; the session is issued only after a valid second factor. Staff without a
-factor yet are sent through enrolment, so no console session ever exists without MFA.
+instead of a session; the session is issued only after a valid second factor. Owner-console
+staff always need it. In a school it is required for the director, school admin, bursar and IT
+admin (people who hold money, everyone's records or the settings) and optional for everyone
+else. Someone who needs it but has no factor yet is sent through enrolment first, so no such
+session ever exists without MFA.
 
 Lockout: a wrong second-factor code counts as a failed sign-in, and a correct password alone
 does not reset the counter, so a stolen password can't be used to guess codes indefinitely.
@@ -22,7 +25,9 @@ from app.domain.identity.mfa import (
     TotpFactor,
     looks_like_recovery_code,
     normalise_recovery_code,
+    school_mfa_required,
 )
+from app.domain.identity.repositories import MfaRepository
 from app.domain.identity.roles import Realm
 from app.domain.identity.user import LoginPolicy, UserAccount
 from app.domain.shared.errors import (
@@ -31,9 +36,11 @@ from app.domain.shared.errors import (
     InvalidStateTransition,
     NotFound,
     PermissionDenied,
+    TenantUnavailable,
 )
 from app.domain.shared.value_objects import EmailAddress
 from app.use_cases.identity import sign_in_audit
+from app.use_cases.identity.revocations import SessionRevocations
 from app.use_cases.identity.session_issuer import ClientInfo, IssuedSession, SessionIssuer
 from app.use_cases.shared.ports import (
     AuditEntry,
@@ -74,6 +81,17 @@ class _ChallengeState:
     user_id: UUID
     purpose: ChallengePurpose
     attempts: int
+    realm: Realm
+    tenant_id: UUID | None
+
+    def body(self, attempts: int) -> dict[str, Any]:
+        return {
+            "user_id": str(self.user_id),
+            "purpose": self.purpose.value,
+            "attempts": attempts,
+            "realm": self.realm.value,
+            "tenant_id": str(self.tenant_id) if self.tenant_id else None,
+        }
 
 
 class MfaChallenges:
@@ -87,25 +105,45 @@ class MfaChallenges:
     def _key(self, token: str) -> str:
         return f"mfa:challenge:{self._hasher.hash(token)}"
 
-    async def open(self, user_id: UUID, purpose: ChallengePurpose) -> MfaChallenge:
+    async def open(
+        self,
+        user_id: UUID,
+        purpose: ChallengePurpose,
+        *,
+        realm: Realm = Realm.PLATFORM,
+        tenant_id: UUID | None = None,
+    ) -> MfaChallenge:
         token = self._secrets.token()
-        await self._cache.set_json(
-            self._key(token),
-            {"user_id": str(user_id), "purpose": purpose.value, "attempts": 0},
-            CHALLENGE_TTL_SECONDS,
+        state = _ChallengeState(
+            key=self._key(token),
+            user_id=user_id,
+            purpose=purpose,
+            attempts=0,
+            realm=realm,
+            tenant_id=tenant_id,
         )
+        await self._cache.set_json(state.key, state.body(0), CHALLENGE_TTL_SECONDS)
         return MfaChallenge(purpose=purpose, token=token, expires_in=CHALLENGE_TTL_SECONDS)
 
-    async def load(self, token: str, purpose: ChallengePurpose) -> _ChallengeState:
+    async def load(
+        self, token: str, purpose: ChallengePurpose, realm: Realm = Realm.PLATFORM
+    ) -> _ChallengeState:
         key = self._key(token)
         raw: dict[str, Any] | None = await self._cache.get_json(key)
-        if not raw or raw.get("purpose") != purpose.value:
+        if (
+            not raw
+            or raw.get("purpose") != purpose.value
+            or raw.get("realm", Realm.PLATFORM.value) != realm.value
+        ):
             raise AuthenticationFailed(_BAD_CHALLENGE, code="mfa_challenge_invalid")
+        tenant = raw.get("tenant_id")
         return _ChallengeState(
             key=key,
             user_id=UUID(str(raw["user_id"])),
             purpose=purpose,
             attempts=int(raw.get("attempts", 0)),
+            realm=realm,
+            tenant_id=UUID(str(tenant)) if tenant else None,
         )
 
     async def failed(self, state: _ChallengeState) -> None:
@@ -113,26 +151,30 @@ class MfaChallenges:
         if attempts >= MAX_CHALLENGE_ATTEMPTS:
             await self._cache.delete(state.key)
             return
-        await self._cache.set_json(
-            state.key,
-            {"user_id": str(state.user_id), "purpose": state.purpose.value, "attempts": attempts},
-            CHALLENGE_TTL_SECONDS,
-        )
+        await self._cache.set_json(state.key, state.body(attempts), CHALLENGE_TTL_SECONDS)
 
     async def close(self, state: _ChallengeState) -> None:
         await self._cache.delete(state.key)
 
 
 def _audit(action: str, user: UserAccount, actor_id: UUID | None, **meta: Any) -> AuditEntry:
+    school = user.realm is Realm.SCHOOL
     return AuditEntry(
         action=action,
         actor_id=actor_id,
-        actor_realm=Realm.PLATFORM,
-        tenant_id=None,
-        target_type="platform_user",
+        actor_realm=Realm.SCHOOL if school and actor_id is not None else Realm.PLATFORM,
+        tenant_id=user.tenant_id,
+        target_type="user" if school else "platform_user",
         target_id=str(user.id),
         metadata=meta,
     )
+
+
+def mfa_required(user: UserAccount) -> bool:
+    """Whether this account must use a second factor to sign in."""
+    if user.realm is Realm.PLATFORM:
+        return True
+    return user.mfa_enabled or school_mfa_required(user.roles)
 
 
 class MfaUseCase:
@@ -149,7 +191,9 @@ class MfaUseCase:
         clock: Clock,
         policy: LoginPolicy,
         totp_issuer: str,
+        realm: Realm = Realm.PLATFORM,
     ) -> None:
+        self._realm = realm
         self._uow_factory = uow_factory
         self._challenges = challenges
         self._box = box
@@ -161,12 +205,37 @@ class MfaUseCase:
         self._policy = policy
         self._totp_issuer = totp_issuer
 
-    async def _user(self, uow: UnitOfWork, user_id: UUID) -> UserAccount:
+    def _scope(self, tenant_id: UUID | None) -> Scope:
+        if self._realm is Realm.SCHOOL:
+            if tenant_id is None:
+                raise AuthenticationFailed(_BAD_CHALLENGE, code="mfa_challenge_invalid")
+            return Scope.tenant(tenant_id)
+        return Scope.platform_wide()
+
+    def _factors(self, uow: UnitOfWork) -> MfaRepository:
+        return uow.school_mfa if self._realm is Realm.SCHOOL else uow.mfa
+
+    async def _user(
+        self, uow: UnitOfWork, user_id: UUID, tenant_id: UUID | None = None
+    ) -> UserAccount:
         user = await uow.users.get(user_id)
-        if user is None or user.realm is not Realm.PLATFORM:
+        if user is None or user.realm is not self._realm or user.tenant_id != tenant_id:
             raise AuthenticationFailed(_BAD_CHALLENGE, code="mfa_challenge_invalid")
         user.ensure_can_sign_in(self._clock.now())
         return user
+
+    async def _config_version(self, uow: UnitOfWork, tenant_id: UUID | None) -> int | None:
+        """For a school session: the school must still be open, and the token carries its
+        settings version."""
+        if tenant_id is None:
+            return None
+        tenant = await uow.tenants.get(tenant_id)
+        if tenant is None or not tenant.is_serving:
+            raise TenantUnavailable(
+                "This school account is not available. Contact your school administrator.",
+                details={"status": tenant.status.value if tenant else "unknown"},
+            )
+        return tenant.config_version
 
     async def _reject(
         self, uow: UnitOfWork, user: UserAccount, state: _ChallengeState | None
@@ -210,10 +279,13 @@ class VerifyMfaSignIn(MfaUseCase):
 
     async def __call__(self, cmd: VerifyMfaCommand) -> IssuedSession:
         await self._limiter.hit(f"mfa:ip:{cmd.client.ip_address}", limit=30, window_seconds=300)
-        state = await self._challenges.load(cmd.challenge_token, ChallengePurpose.VERIFY)
-        async with self._uow_factory(Scope.platform_wide()) as uow:
-            user = await self._user(uow, state.user_id)
-            factor = await uow.mfa.get(user.id)
+        state = await self._challenges.load(
+            cmd.challenge_token, ChallengePurpose.VERIFY, self._realm
+        )
+        async with self._uow_factory(self._scope(state.tenant_id)) as uow:
+            user = await self._user(uow, state.user_id, state.tenant_id)
+            config_version = await self._config_version(uow, state.tenant_id)
+            factor = await self._factors(uow).get(user.id)
             if factor is None or not factor.confirmed:
                 raise AuthenticationFailed(_BAD_CHALLENGE, code="mfa_challenge_invalid")
 
@@ -229,7 +301,7 @@ class VerifyMfaSignIn(MfaUseCase):
                     raise await self._reject(uow, user, state)
                 factor.use_step(step)
 
-            await uow.mfa.upsert(factor)
+            await self._factors(uow).upsert(factor)
             user.record_successful_sign_in(self._clock.now())
             await uow.users.save(user)
             if used_recovery:
@@ -242,7 +314,7 @@ class VerifyMfaSignIn(MfaUseCase):
                     )
                 )
             issued, _ = await self._issuer.issue(
-                uow, user, client=cmd.client, tenant_config_version=None
+                uow, user, client=cmd.client, tenant_config_version=config_version
             )
             uow.audit(
                 sign_in_audit.signed_in(
@@ -267,11 +339,11 @@ class StartMfaEnrolment(MfaUseCase):
     """Create (or replace) an unconfirmed factor and return the secret for the app to scan."""
 
     async def __call__(self, challenge_token: str) -> MfaSetup:
-        state = await self._challenges.load(challenge_token, ChallengePurpose.ENROL)
+        state = await self._challenges.load(challenge_token, ChallengePurpose.ENROL, self._realm)
         secret = self._secrets.random_bytes(SECRET_BYTES)
-        async with self._uow_factory(Scope.platform_wide()) as uow:
-            user = await self._user(uow, state.user_id)
-            existing = await uow.mfa.get(user.id)
+        async with self._uow_factory(self._scope(state.tenant_id)) as uow:
+            user = await self._user(uow, state.user_id, state.tenant_id)
+            existing = await self._factors(uow).get(user.id)
             if user.mfa_enabled or (existing is not None and existing.confirmed):
                 raise Conflict("Two-step verification is already set up.", code="mfa_enabled")
             factor = TotpFactor.pending(
@@ -279,7 +351,7 @@ class StartMfaEnrolment(MfaUseCase):
                 secret_ciphertext=self._box.encrypt(secret),
                 now=self._clock.now(),
             )
-            await uow.mfa.upsert(factor)
+            await self._factors(uow).upsert(factor)
             # audit: not needed. An unconfirmed factor does nothing until confirmed (audited).
             await uow.commit()
         return MfaSetup(
@@ -308,10 +380,13 @@ class ConfirmMfaEnrolment(MfaUseCase):
 
     async def __call__(self, cmd: ConfirmMfaCommand) -> MfaEnrolled:
         await self._limiter.hit(f"mfa:ip:{cmd.client.ip_address}", limit=30, window_seconds=300)
-        state = await self._challenges.load(cmd.challenge_token, ChallengePurpose.ENROL)
-        async with self._uow_factory(Scope.platform_wide()) as uow:
-            user = await self._user(uow, state.user_id)
-            factor = await uow.mfa.get(user.id)
+        state = await self._challenges.load(
+            cmd.challenge_token, ChallengePurpose.ENROL, self._realm
+        )
+        async with self._uow_factory(self._scope(state.tenant_id)) as uow:
+            user = await self._user(uow, state.user_id, state.tenant_id)
+            config_version = await self._config_version(uow, state.tenant_id)
+            factor = await self._factors(uow).get(user.id)
             if factor is None:
                 raise InvalidStateTransition(
                     "Start setting up two-step verification first.", code="mfa_not_started"
@@ -321,14 +396,14 @@ class ConfirmMfaEnrolment(MfaUseCase):
                 raise await self._reject(uow, user, state)
             shown, hashes = self._new_recovery_codes()
             factor.confirm(step=step, now=self._clock.now(), recovery_code_hashes=hashes)
-            await uow.mfa.upsert(factor)
+            await self._factors(uow).upsert(factor)
             user.enable_mfa()
             user.record_successful_sign_in(self._clock.now())
             await uow.users.save(user)
             uow.audit(_audit("identity.mfa_enrolled", user, user.id, method="totp"))
             uow.audit(sign_in_audit.signed_in(user, method="password+totp"))
             issued, _ = await self._issuer.issue(
-                uow, user, client=cmd.client, tenant_config_version=None
+                uow, user, client=cmd.client, tenant_config_version=config_version
             )
             await uow.commit()
         await self._challenges.close(state)
@@ -342,11 +417,11 @@ class RegenerateRecoveryCodes(MfaUseCase):
     """Replace every recovery code. Needs a current authenticator code, not just a session."""
 
     async def __call__(self, actor: Principal, code: str) -> list[str]:
-        actor.require_realm(Realm.PLATFORM)
+        actor.require_realm(self._realm)
         await self._limiter.hit(f"mfa:user:{actor.user_id}", limit=10, window_seconds=300)
-        async with self._uow_factory(Scope.platform_wide()) as uow:
-            user = await self._user(uow, actor.user_id)
-            factor = await uow.mfa.get(user.id)
+        async with self._uow_factory(self._scope(actor.tenant_id)) as uow:
+            user = await self._user(uow, actor.user_id, actor.tenant_id)
+            factor = await self._factors(uow).get(user.id)
             if factor is None or not factor.confirmed:
                 raise InvalidStateTransition("Two-step verification is not set up.")
             step = self._totp_step(factor, code)
@@ -355,7 +430,7 @@ class RegenerateRecoveryCodes(MfaUseCase):
             factor.use_step(step)
             shown, hashes = self._new_recovery_codes()
             factor.replace_recovery_codes(hashes)
-            await uow.mfa.upsert(factor)
+            await self._factors(uow).upsert(factor)
             uow.audit(_audit("identity.mfa_recovery_codes_regenerated", user, user.id))
             await uow.commit()
         return shown
@@ -375,29 +450,43 @@ class FindPlatformUserId:
         return user.id
 
 
-class ResetPlatformUserMfa:
-    """Break-glass for a lost phone. Signs the person out everywhere; they enrol again next time.
+class ResetMfa:
+    """Break-glass for a lost phone. Signs the person out everywhere; they set it up again (or,
+    if it is optional for them, sign in with their password) next time.
 
-    Staff can't reset their own factor this way, so a stolen session can't remove MFA.
+    Nobody can reset their own factor this way, so a stolen session can't remove MFA.
     ``actor=None`` is the operator CLI, which runs with database access on the server.
     """
 
-    def __init__(self, *, uow_factory: UnitOfWorkFactory, clock: Clock) -> None:
+    def __init__(
+        self,
+        *,
+        uow_factory: UnitOfWorkFactory,
+        clock: Clock,
+        revocations: SessionRevocations,
+        realm: Realm = Realm.PLATFORM,
+    ) -> None:
         self._uow_factory = uow_factory
         self._clock = clock
+        self._revocations = revocations
+        self._realm = realm
 
     async def __call__(self, actor: Principal | None, user_id: UUID) -> None:
+        school = self._realm is Realm.SCHOOL
         if actor is not None:
-            actor.require_realm(Realm.PLATFORM)
-            actor.require("platform_users:write")
+            actor.require_realm(self._realm)
+            actor.require("users:update" if school else "platform_users:write")
             if actor.user_id == user_id:
                 raise PermissionDenied("Ask another administrator to reset your sign-in.")
+        elif school:
+            raise PermissionDenied("A school reset needs a signed-in administrator.")
         now = self._clock.now()
-        async with self._uow_factory(Scope.platform_wide()) as uow:
+        scope = Scope.tenant(actor.school_tenant_id) if school and actor else Scope.platform_wide()
+        async with self._uow_factory(scope) as uow:
             user = await uow.users.get(user_id)
-            if user is None or user.realm is not Realm.PLATFORM:
+            if user is None or user.realm is not self._realm:
                 raise NotFound("User not found.")
-            await uow.mfa.delete(user.id)
+            await (uow.school_mfa if school else uow.mfa).delete(user.id)
             user.disable_mfa()
             await uow.users.save(user)
             revoked = await uow.sessions.revoke_all_for_user(user.id, now)
@@ -406,8 +495,94 @@ class ResetPlatformUserMfa:
                     "identity.mfa_reset",
                     user,
                     actor.user_id if actor else None,
-                    sessions_revoked=revoked,
-                    via="cli" if actor is None else "console",
+                    sessions_revoked=len(revoked),
+                    via="cli" if actor is None else ("school" if school else "console"),
                 )
             )
+            await uow.commit()
+        await self._revocations.revoke(revoked)
+
+
+# ---- optional two-step verification for school users, set up while signed in ------------
+
+
+class StartMfaSetup(MfaUseCase):
+    """A school user turns two-step verification on from their account settings."""
+
+    async def __call__(self, actor: Principal) -> MfaSetup:
+        actor.require_realm(Realm.SCHOOL)
+        secret = self._secrets.random_bytes(SECRET_BYTES)
+        async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
+            user = await self._user(uow, actor.user_id, actor.tenant_id)
+            existing = await uow.school_mfa.get(user.id)
+            if user.mfa_enabled or (existing is not None and existing.confirmed):
+                raise Conflict("Two-step verification is already set up.", code="mfa_enabled")
+            await uow.school_mfa.upsert(
+                TotpFactor.pending(
+                    user_id=user.id,
+                    secret_ciphertext=self._box.encrypt(secret),
+                    now=self._clock.now(),
+                )
+            )
+            # audit: not needed. An unconfirmed factor does nothing until confirmed (audited).
+            await uow.commit()
+        return MfaSetup(
+            secret=totp.encode_secret(secret),
+            otpauth_uri=totp.provisioning_uri(
+                secret, account=user.email.value, issuer=self._totp_issuer
+            ),
+        )
+
+
+class ConfirmMfaSetup(MfaUseCase):
+    """Prove the app works with a first code; MFA is on from the next sign-in."""
+
+    async def __call__(self, actor: Principal, code: str) -> list[str]:
+        actor.require_realm(Realm.SCHOOL)
+        await self._limiter.hit(f"mfa:user:{actor.user_id}", limit=10, window_seconds=300)
+        async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
+            user = await self._user(uow, actor.user_id, actor.tenant_id)
+            factor = await uow.school_mfa.get(user.id)
+            if factor is None:
+                raise InvalidStateTransition(
+                    "Start setting up two-step verification first.", code="mfa_not_started"
+                )
+            if factor.confirmed:
+                raise Conflict("Two-step verification is already set up.", code="mfa_enabled")
+            step = self._totp_step(factor, code)
+            if step is None:
+                raise await self._reject(uow, user, None)
+            shown, hashes = self._new_recovery_codes()
+            factor.confirm(step=step, now=self._clock.now(), recovery_code_hashes=hashes)
+            await uow.school_mfa.upsert(factor)
+            user.enable_mfa()
+            await uow.users.save(user)
+            uow.audit(_audit("identity.mfa_enrolled", user, user.id, method="totp"))
+            await uow.commit()
+        return shown
+
+
+class DisableMfa(MfaUseCase):
+    """Turn optional two-step verification off, with a current code. Not for the roles that
+    must keep it."""
+
+    async def __call__(self, actor: Principal, code: str) -> None:
+        actor.require_realm(Realm.SCHOOL)
+        await self._limiter.hit(f"mfa:user:{actor.user_id}", limit=10, window_seconds=300)
+        async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
+            user = await self._user(uow, actor.user_id, actor.tenant_id)
+            if school_mfa_required(user.roles):
+                raise PermissionDenied(
+                    "Your role needs two-step verification, so it can't be turned off.",
+                    code="mfa_required",
+                )
+            factor = await uow.school_mfa.get(user.id)
+            if factor is None or not factor.confirmed:
+                raise InvalidStateTransition("Two-step verification is not set up.")
+            if self._totp_step(factor, code) is None:
+                raise await self._reject(uow, user, None)
+            await uow.school_mfa.delete(user.id)
+            user.disable_mfa()
+            await uow.users.save(user)
+            uow.audit(_audit("identity.mfa_disabled", user, user.id))
             await uow.commit()

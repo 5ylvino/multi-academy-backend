@@ -1,4 +1,4 @@
-"""Two-step verification models for owner-console sign-in."""
+"""Two-step verification models for both realms."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pydantic import Field
 from app.presentation.http.v1.identity.schemas import SessionResponse
 from app.presentation.http.v1.schemas import ApiModel
 from app.use_cases.identity.mfa import MfaChallenge
+from app.use_cases.identity.session_issuer import IssuedSession
 
 Code = Field(min_length=6, max_length=16, description="6-digit app code or a recovery code")
 
@@ -54,3 +55,15 @@ class RegenerateCodesRequest(ApiModel):
 
 class RecoveryCodesResponse(ApiModel):
     recovery_codes: list[str]
+
+
+class MfaCodeRequest(ApiModel):
+    code: str = Field(pattern=r"^\d{6}$", description="A current 6-digit app code")
+
+
+def session_or_challenge(
+    issued: IssuedSession | MfaChallenge,
+) -> MfaChallengeResponse | SessionResponse:
+    if isinstance(issued, MfaChallenge):
+        return MfaChallengeResponse.of(issued)
+    return SessionResponse.of(issued)

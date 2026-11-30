@@ -16,6 +16,12 @@ from app.domain.identity.user import UserAccount, UserStatus
 from app.domain.shared.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from app.domain.shared.value_objects import EmailAddress, Page, Slug
 from app.use_cases.academics.sections import SECTION_ROLES, resolve_assignment, scope_of
+from app.use_cases.identity.mfa import (
+    ChallengePurpose,
+    MfaChallenge,
+    MfaChallenges,
+    mfa_required,
+)
 from app.use_cases.identity.session_issuer import ClientInfo, IssuedSession, SessionIssuer
 from app.use_cases.shared import audit
 from app.use_cases.shared.pagination import clamp_limit
@@ -190,7 +196,9 @@ class AcceptInvite:
         issuer: SessionIssuer,
         limiter: RateLimiter,
         clock: Clock,
+        mfa: MfaChallenges,
     ) -> None:
+        self._mfa = mfa
         self._uow_factory = uow_factory
         self._hasher = hasher
         self._secret_hasher = secret_hasher
@@ -198,7 +206,8 @@ class AcceptInvite:
         self._limiter = limiter
         self._clock = clock
 
-    async def __call__(self, cmd: AcceptInviteCommand) -> IssuedSession:
+    async def __call__(self, cmd: AcceptInviteCommand) -> IssuedSession | MfaChallenge:
+        """A session, or an MFA enrolment challenge for roles that need two-step sign-in."""
         await self._limiter.hit(f"invite:ip:{cmd.client.ip_address}", limit=20, window_seconds=600)
         now = self._clock.now()
         async with self._uow_factory(Scope.registry()) as uow:
@@ -221,9 +230,15 @@ class AcceptInvite:
             user.activate()
             user.record_successful_sign_in(now)
             await uow.users.save(user)
-            issued, _ = await self._issuer.issue(
-                uow, user, client=cmd.client, tenant_config_version=tenant.config_version
-            )
+            issued: IssuedSession | MfaChallenge
+            if mfa_required(user):
+                issued = await self._mfa.open(
+                    user.id, ChallengePurpose.ENROL, realm=Realm.SCHOOL, tenant_id=tenant.id
+                )
+            else:
+                issued, _ = await self._issuer.issue(
+                    uow, user, client=cmd.client, tenant_config_version=tenant.config_version
+                )
             uow.audit(
                 audit.system(
                     "identity.invite_accepted",

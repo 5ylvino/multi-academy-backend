@@ -39,3 +39,70 @@ class SendInviteEmail:
                 html=html,
             )
         )
+
+
+class SendPasswordResetEmail:
+    """Handles ``identity.password_reset_requested``."""
+
+    def __init__(self, *, email: EmailSender, school_app_url: str, console_app_url: str) -> None:
+        self._email = email
+        self._school = school_app_url.rstrip("/")
+        self._console = console_app_url.rstrip("/")
+
+    async def __call__(self, payload: Mapping[str, Any]) -> None:
+        token = quote(str(payload["token"]))
+        slug = payload.get("school_slug")
+        if payload.get("realm") == "school" and slug:
+            link = f"{self._school}/{quote(str(slug))}/reset-password?token={token}"
+            where = str(payload.get("school_name") or "your school")
+        else:
+            link = f"{self._console}/reset-password?token={token}"
+            where = "the MA-SMS console"
+        name = str(payload["full_name"])
+        minutes = int(payload.get("expires_in_minutes", 30))
+        text = (
+            f"Hello {name},\n\nSomeone asked to reset your password for {where} on MA-SMS.\n"
+            f"Choose a new password here (the link works once, for {minutes} minutes):\n{link}\n\n"
+            "If this wasn't you, ignore this email. Your password stays the same.\n"
+        )
+        html = (
+            f"<p>Hello {escape(name)},</p>"
+            f"<p>Someone asked to reset your password for {escape(where)} on MA-SMS.</p>"
+            f'<p><a href="{escape(link)}">Choose a new password</a> '
+            f"(the link works once, for {minutes} minutes).</p>"
+            "<p>If this wasn't you, ignore this email. Your password stays the same.</p>"
+        )
+        await self._email.send(
+            EmailMessage(
+                to=str(payload["email"]), subject="Reset your MA-SMS password", text=text, html=html
+            )
+        )
+
+
+class SendPasswordChangedEmail:
+    """Handles ``identity.password_changed``: tell the person, in case it wasn't them."""
+
+    def __init__(self, *, email: EmailSender) -> None:
+        self._email = email
+
+    async def __call__(self, payload: Mapping[str, Any]) -> None:
+        name = str(payload["full_name"])
+        how = "reset" if payload.get("how") == "reset" else "changed"
+        text = (
+            f"Hello {name},\n\nYour MA-SMS password was just {how}, and your other devices "
+            "were signed out.\n\nIf this wasn't you, reset your password now and tell your "
+            "school administrator.\n"
+        )
+        html = (
+            f"<p>Hello {escape(name)},</p><p>Your MA-SMS password was just {how}, and your "
+            "other devices were signed out.</p><p>If this wasn't you, reset your password now "
+            "and tell your school administrator.</p>"
+        )
+        await self._email.send(
+            EmailMessage(
+                to=str(payload["email"]),
+                subject=f"Your MA-SMS password was {how}",
+                text=text,
+                html=html,
+            )
+        )

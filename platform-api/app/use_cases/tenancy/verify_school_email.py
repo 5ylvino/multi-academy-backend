@@ -12,6 +12,12 @@ from app.domain.tenancy.events import VerificationCodeIssued
 from app.domain.tenancy.tenant import TenantStatus
 from app.domain.tenancy.verification import EmailVerification
 from app.use_cases.identity import sign_in_audit
+from app.use_cases.identity.mfa import (
+    ChallengePurpose,
+    MfaChallenge,
+    MfaChallenges,
+    mfa_required,
+)
 from app.use_cases.identity.session_issuer import ClientInfo, IssuedSession, SessionIssuer
 from app.use_cases.shared import audit
 from app.use_cases.shared.ports import (
@@ -46,7 +52,9 @@ class VerifySchoolEmail:
         limiter: RateLimiter,
         clock: Clock,
         trial_length: timedelta,
+        mfa: MfaChallenges,
     ) -> None:
+        self._mfa = mfa
         self._uow_factory = uow_factory
         self._secret_hasher = secret_hasher
         self._issuer = issuer
@@ -54,7 +62,8 @@ class VerifySchoolEmail:
         self._clock = clock
         self._trial_length = trial_length
 
-    async def __call__(self, cmd: VerifySchoolEmailCommand) -> IssuedSession:
+    async def __call__(self, cmd: VerifySchoolEmailCommand) -> IssuedSession | MfaChallenge:
+        """A session, or (the director always needs one) an MFA enrolment challenge."""
         await self._limiter.hit(f"verify:ip:{cmd.client.ip_address}", limit=30, window_seconds=600)
         email = EmailAddress(cmd.email)
         now = self._clock.now()
@@ -89,9 +98,15 @@ class VerifySchoolEmail:
             uow.track(tenant)
             subscription = new_subscription(tenant, now)
             await uow.subscriptions.save(subscription)
-            issued, _ = await self._issuer.issue(
-                uow, user, client=cmd.client, tenant_config_version=tenant.config_version
-            )
+            issued: IssuedSession | MfaChallenge
+            if mfa_required(user):
+                issued = await self._mfa.open(
+                    user.id, ChallengePurpose.ENROL, realm=Realm.SCHOOL, tenant_id=tenant.id
+                )
+            else:
+                issued, _ = await self._issuer.issue(
+                    uow, user, client=cmd.client, tenant_config_version=tenant.config_version
+                )
             uow.audit(
                 audit.system(
                     "tenant.email_verified",
@@ -113,7 +128,8 @@ class VerifySchoolEmail:
                     first_bill_at=subscription.current_period_end,
                 )
             )
-            uow.audit(sign_in_audit.signed_in(user, method="email_code"))
+            if isinstance(issued, IssuedSession):
+                uow.audit(sign_in_audit.signed_in(user, method="email_code"))
             await uow.commit()
             return issued
 

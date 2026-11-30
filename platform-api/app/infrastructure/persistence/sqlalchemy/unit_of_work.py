@@ -29,6 +29,7 @@ from app.infrastructure.persistence.repositories.identity import (
     SqlInviteRepository,
     SqlMfaRepository,
     SqlRefreshSessionRepository,
+    SqlSchoolMfaRepository,
     SqlUserRepository,
 )
 from app.infrastructure.persistence.repositories.inventory import SqlInventoryRepository
@@ -98,6 +99,7 @@ class SqlAlchemyUnitOfWork:
         self.invites = SqlInviteRepository(s)
         self.guardians = SqlGuardianRepository(s, self._scope)
         self.mfa = SqlMfaRepository(s)
+        self.school_mfa = SqlSchoolMfaRepository(s, self._scope)
         self.attendance = SqlAttendanceRepository(s, self._scope)
         self.academics = SqlAcademicsRepository(s, self._scope)
         self.sections = SqlSectionRepository(s, self._scope)

@@ -83,6 +83,31 @@ class PlatformMfaFactorRow(Base):
     __table_args__ = (ForeignKeyConstraint(["user_id"], ["platform_users.id"], ondelete="CASCADE"),)
 
 
+class SchoolMfaFactorRow(Base):
+    """Authenticator-app factor for a school user. Tenant-scoped (RLS); the seed is encrypted."""
+
+    __tablename__ = "school_mfa_factors"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), unique=True)
+    secret_ciphertext: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_used_step: Mapped[int | None] = mapped_column(BigInteger)
+    recovery_code_hashes: Mapped[list[str]] = mapped_column(
+        ARRAY(String(64)), server_default=text("'{}'")
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "user_id"],
+            ["school_users.tenant_id", "school_users.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
 class AuthSessionRow(Base):
     __tablename__ = "auth_sessions"
 

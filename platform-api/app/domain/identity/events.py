@@ -40,3 +40,31 @@ class UserInvited(DomainEvent):
     school_name: str
     school_slug: str
     token: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class PasswordResetRequested(DomainEvent):
+    """Someone asked for a reset link. The token only ever travels in the email."""
+
+    name: ClassVar[str] = "identity.password_reset_requested"
+    sensitive_fields: ClassVar[frozenset[str]] = frozenset({"token"})
+    user_id: UUID
+    realm: str
+    email: str
+    full_name: str
+    school_slug: str | None
+    school_name: str | None
+    token: str
+    expires_in_minutes: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class PasswordChanged(DomainEvent):
+    """The password was changed or reset. The person is told, in case it wasn't them."""
+
+    name: ClassVar[str] = "identity.password_changed"
+    user_id: UUID
+    realm: str
+    email: str
+    full_name: str
+    how: str  # "reset" or "changed"

@@ -79,6 +79,22 @@ class InviteRepository(Protocol):
 
     async def save(self, invite: UserInvite) -> None: ...
 
+    async def expire_open(self, user_id: UUID, now: datetime) -> None:
+        """Retire every unused invitation of the person."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class SessionSummary:
+    """One signed-in device: the newest token of a session family."""
+
+    family_id: UUID
+    started_at: datetime
+    last_active_at: datetime
+    expires_at: datetime
+    user_agent: str | None
+    ip_address: str | None
+
 
 class RefreshSessionRepository(Protocol):
     async def get_by_token_hash(self, token_hash: str) -> RefreshSession | None: ...
@@ -89,7 +105,13 @@ class RefreshSessionRepository(Protocol):
 
     async def revoke_family(self, family_id: UUID, now: datetime) -> int: ...
 
-    async def revoke_all_for_user(self, user_id: UUID, now: datetime) -> int: ...
+    async def active_for_user(self, user_id: UUID, now: datetime) -> list[SessionSummary]: ...
+
+    async def revoke_all_for_user(
+        self, user_id: UUID, now: datetime, *, keep_family: UUID | None = None
+    ) -> set[UUID]:
+        """Revoke the person's sessions (all but ``keep_family``); returns the open families."""
+        ...
 
 
 class MfaRepository(Protocol):

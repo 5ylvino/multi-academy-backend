@@ -9,7 +9,12 @@ from app.domain.identity.user import LoginPolicy, UserAccount
 from app.domain.shared.errors import AuthenticationFailed, TenantUnavailable
 from app.domain.shared.value_objects import EmailAddress, Slug
 from app.use_cases.identity import sign_in_audit
-from app.use_cases.identity.mfa import ChallengePurpose, MfaChallenge, MfaChallenges
+from app.use_cases.identity.mfa import (
+    ChallengePurpose,
+    MfaChallenge,
+    MfaChallenges,
+    mfa_required,
+)
 from app.use_cases.identity.session_issuer import ClientInfo, IssuedSession, SessionIssuer
 from app.use_cases.shared.ports import (
     Clock,
@@ -78,14 +83,16 @@ class SignIn:
             rehashed = self._hasher.needs_rehash(user.password_hash)
             if rehashed:
                 user.change_password_hash(await self._hasher.hash(cmd.password))
-            if self._mfa is not None:
+            if self._mfa is not None and mfa_required(user):
                 # The failure counter is reset only once the second factor passes.
                 if rehashed:
                     await uow.users.save(user)
                     # audit: not needed. A stronger hash of the same password; sign-in continues.
                     await uow.commit()
                 purpose = ChallengePurpose.VERIFY if user.mfa_enabled else ChallengePurpose.ENROL
-                return await self._mfa.open(user.id, purpose)
+                return await self._mfa.open(
+                    user.id, purpose, realm=user.realm, tenant_id=user.tenant_id
+                )
             user.record_successful_sign_in(now)
             await uow.users.save(user)
             issued, _ = await self._issuer.issue(

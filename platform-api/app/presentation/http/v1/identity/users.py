@@ -3,23 +3,31 @@
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
 from app.presentation.http.dependencies.auth import SchoolPrincipal
 from app.presentation.http.dependencies.context import ClientInfoDep, UseCasesDep
+from app.presentation.http.v1.identity.mfa_schemas import (
+    MfaChallengeResponse,
+    session_or_challenge,
+)
 from app.presentation.http.v1.identity.schemas import SessionResponse
 from app.presentation.http.v1.identity.users_schemas import (
     AcceptInviteRequest,
+    DeactivateUserRequest,
     InviteUserRequest,
     SchoolUserPage,
     SchoolUserResponse,
+    UpdateUserRequest,
 )
 from app.presentation.http.v1.schemas import PageMeta
 from app.use_cases.identity.manage_school_users import (
     AcceptInviteCommand,
     InviteSchoolUserCommand,
 )
+from app.use_cases.identity.user_lifecycle import UpdateSchoolUserCommand
 
 router = APIRouter(tags=["school users"])
 
@@ -57,13 +65,62 @@ async def list_users(
     )
 
 
-@router.post("/schools/{slug}/invites/accept", response_model=SessionResponse)
+@router.post(
+    "/schools/{slug}/invites/accept", response_model=MfaChallengeResponse | SessionResponse
+)
 async def accept_invite(
     slug: str, body: AcceptInviteRequest, uc: UseCasesDep, client: ClientInfoDep
-) -> SessionResponse:
+) -> MfaChallengeResponse | SessionResponse:
+    """Signs the person in, or returns an "enrol" challenge for roles that need two-step
+    verification."""
     issued = await uc.accept_invite(
         AcceptInviteCommand(
             school_slug=slug, token=body.token, password=body.password, client=client
         )
     )
-    return SessionResponse.of(issued)
+    return session_or_challenge(issued)
+
+
+@router.patch("/users/{user_id}", response_model=SchoolUserResponse)
+async def update_user(
+    user_id: UUID, body: UpdateUserRequest, principal: SchoolPrincipal, uc: UseCasesDep
+) -> SchoolUserResponse:
+    """Change a person's name, roles, capabilities or sections. Access changes sign them out
+    everywhere so the new rights apply at once."""
+    view = await uc.school_user_lifecycle.update(
+        principal,
+        user_id,
+        UpdateSchoolUserCommand(
+            full_name=body.full_name,
+            roles=body.roles,
+            capabilities=body.capabilities,
+            section_ids=body.section_ids,
+        ),
+    )
+    return SchoolUserResponse.model_validate(view)
+
+
+@router.post("/users/{user_id}/deactivate", response_model=SchoolUserResponse)
+async def deactivate_user(
+    user_id: UUID, body: DeactivateUserRequest, principal: SchoolPrincipal, uc: UseCasesDep
+) -> SchoolUserResponse:
+    """Close the account of someone who has left. Their records stay."""
+    view = await uc.school_user_lifecycle.deactivate(principal, user_id, reason=body.reason)
+    return SchoolUserResponse.model_validate(view)
+
+
+@router.post("/users/{user_id}/reactivate", response_model=SchoolUserResponse)
+async def reactivate_user(
+    user_id: UUID, principal: SchoolPrincipal, uc: UseCasesDep
+) -> SchoolUserResponse:
+    view = await uc.school_user_lifecycle.reactivate(principal, user_id)
+    return SchoolUserResponse.model_validate(view)
+
+
+@router.post("/users/{user_id}/invite", response_model=SchoolUserResponse)
+async def resend_invite(
+    user_id: UUID, principal: SchoolPrincipal, uc: UseCasesDep
+) -> SchoolUserResponse:
+    """Send a fresh invitation link; earlier links stop working."""
+    view = await uc.school_user_lifecycle.resend_invite(principal, user_id)
+    return SchoolUserResponse.model_validate(view)

@@ -51,6 +51,7 @@ from app.use_cases.finance.payments import Payments
 from app.use_cases.finance.proofs import PaymentProofs
 from app.use_cases.finance.spending import Spending
 from app.use_cases.finance.statements import Statements
+from app.use_cases.identity.account import AccountSecurity, PasswordResets
 from app.use_cases.identity.create_platform_user import CreatePlatformUser
 from app.use_cases.identity.get_current_user import GetCurrentUser
 from app.use_cases.identity.guardians import Guardians
@@ -61,19 +62,28 @@ from app.use_cases.identity.manage_school_users import (
 )
 from app.use_cases.identity.mfa import (
     ConfirmMfaEnrolment,
+    ConfirmMfaSetup,
+    DisableMfa,
     FindPlatformUserId,
     MfaChallenges,
     MfaUseCase,
     RegenerateRecoveryCodes,
-    ResetPlatformUserMfa,
+    ResetMfa,
     StartMfaEnrolment,
+    StartMfaSetup,
     VerifyMfaSignIn,
 )
-from app.use_cases.identity.notifications import SendInviteEmail
+from app.use_cases.identity.notifications import (
+    SendInviteEmail,
+    SendPasswordChangedEmail,
+    SendPasswordResetEmail,
+)
 from app.use_cases.identity.refresh_session import RefreshSessionUseCase
+from app.use_cases.identity.revocations import SessionRevocations
 from app.use_cases.identity.session_issuer import SessionIssuer
 from app.use_cases.identity.sign_in import SignIn
 from app.use_cases.identity.sign_out import SignOut
+from app.use_cases.identity.user_lifecycle import SchoolUserLifecycle
 from app.use_cases.inventory.stock import Inventory
 from app.use_cases.operations.clinic import Clinic
 from app.use_cases.operations.gate import Gate
@@ -149,7 +159,19 @@ class UseCases:
     start_mfa_enrolment: StartMfaEnrolment
     confirm_mfa_enrolment: ConfirmMfaEnrolment
     regenerate_recovery_codes: RegenerateRecoveryCodes
-    reset_platform_mfa: ResetPlatformUserMfa
+    reset_platform_mfa: ResetMfa
+    school_verify_mfa: VerifyMfaSignIn
+    school_start_mfa_enrolment: StartMfaEnrolment
+    school_confirm_mfa_enrolment: ConfirmMfaEnrolment
+    school_regenerate_recovery_codes: RegenerateRecoveryCodes
+    start_mfa_setup: StartMfaSetup
+    confirm_mfa_setup: ConfirmMfaSetup
+    disable_mfa: DisableMfa
+    reset_school_mfa: ResetMfa
+    password_resets: PasswordResets
+    account_security: AccountSecurity
+    revocations: SessionRevocations
+    school_user_lifecycle: SchoolUserLifecycle
     find_platform_user_id: FindPlatformUserId
     student_registers: StudentRegisters
     staff_attendance: StaffAttendance
@@ -357,18 +379,24 @@ def build_container(
     )
     challenges = MfaChallenges(cache=cache, secrets=secrets, secret_hasher=secret_hasher)
 
-    def mfa_use_case(cls: type[M]) -> M:
+    revocations = SessionRevocations(
+        cache=cache, access_ttl_seconds=settings.access_token_ttl_seconds
+    )
+
+    def mfa_use_case(cls: type[M], realm: Realm = Realm.PLATFORM) -> M:
+        school = realm is Realm.SCHOOL
         return cls(
             uow_factory=uow,
             challenges=challenges,
             box=secret_box,
             secrets=secrets,
             secret_hasher=secret_hasher,
-            issuer=platform_issuer,
+            issuer=school_issuer if school else platform_issuer,
             limiter=limiter,
             clock=clock,
             policy=policy,
-            totp_issuer=settings.mfa_issuer,
+            totp_issuer=settings.school_mfa_issuer if school else settings.mfa_issuer,
+            realm=realm,
         )
 
     use_cases = UseCases(
@@ -379,6 +407,7 @@ def build_container(
             limiter=limiter,
             clock=clock,
             policy=policy,
+            mfa=challenges,
         ),
         platform_sign_in=SignIn(
             uow_factory=uow,
@@ -390,12 +419,22 @@ def build_container(
             mfa=challenges if settings.platform_mfa_required else None,
         ),
         school_refresh=RefreshSessionUseCase(
-            uow_factory=uow, secret_hasher=secret_hasher, issuer=school_issuer, clock=clock
+            uow_factory=uow,
+            secret_hasher=secret_hasher,
+            issuer=school_issuer,
+            clock=clock,
+            revocations=revocations,
         ),
         platform_refresh=RefreshSessionUseCase(
-            uow_factory=uow, secret_hasher=secret_hasher, issuer=platform_issuer, clock=clock
+            uow_factory=uow,
+            secret_hasher=secret_hasher,
+            issuer=platform_issuer,
+            clock=clock,
+            revocations=revocations,
         ),
-        sign_out=SignOut(uow_factory=uow, secret_hasher=secret_hasher, clock=clock),
+        sign_out=SignOut(
+            uow_factory=uow, secret_hasher=secret_hasher, clock=clock, revocations=revocations
+        ),
         current_user=GetCurrentUser(uow_factory=uow),
         create_platform_user=CreatePlatformUser(uow_factory=uow, hasher=hasher, clock=clock),
         register_school=RegisterSchool(
@@ -414,6 +453,7 @@ def build_container(
             limiter=limiter,
             clock=clock,
             trial_length=timedelta(days=settings.trial_days),
+            mfa=challenges,
         ),
         resend_verification=ResendVerification(
             uow_factory=uow,
@@ -445,6 +485,7 @@ def build_container(
             issuer=school_issuer,
             limiter=limiter,
             clock=clock,
+            mfa=challenges,
         ),
         list_school_users=ListSchoolUsers(uow_factory=uow),
         academic_calendar=AcademicCalendar(uow_factory=uow, clock=clock),
@@ -455,7 +496,38 @@ def build_container(
         start_mfa_enrolment=mfa_use_case(StartMfaEnrolment),
         confirm_mfa_enrolment=mfa_use_case(ConfirmMfaEnrolment),
         regenerate_recovery_codes=mfa_use_case(RegenerateRecoveryCodes),
-        reset_platform_mfa=ResetPlatformUserMfa(uow_factory=uow, clock=clock),
+        reset_platform_mfa=ResetMfa(uow_factory=uow, clock=clock, revocations=revocations),
+        school_verify_mfa=mfa_use_case(VerifyMfaSignIn, Realm.SCHOOL),
+        school_start_mfa_enrolment=mfa_use_case(StartMfaEnrolment, Realm.SCHOOL),
+        school_confirm_mfa_enrolment=mfa_use_case(ConfirmMfaEnrolment, Realm.SCHOOL),
+        school_regenerate_recovery_codes=mfa_use_case(RegenerateRecoveryCodes, Realm.SCHOOL),
+        start_mfa_setup=mfa_use_case(StartMfaSetup, Realm.SCHOOL),
+        confirm_mfa_setup=mfa_use_case(ConfirmMfaSetup, Realm.SCHOOL),
+        disable_mfa=mfa_use_case(DisableMfa, Realm.SCHOOL),
+        reset_school_mfa=ResetMfa(
+            uow_factory=uow, clock=clock, revocations=revocations, realm=Realm.SCHOOL
+        ),
+        password_resets=PasswordResets(
+            uow_factory=uow,
+            hasher=hasher,
+            cache=cache,
+            secrets=secrets,
+            secret_hasher=secret_hasher,
+            limiter=limiter,
+            clock=clock,
+            revocations=revocations,
+        ),
+        account_security=AccountSecurity(
+            uow_factory=uow, hasher=hasher, limiter=limiter, clock=clock, revocations=revocations
+        ),
+        revocations=revocations,
+        school_user_lifecycle=SchoolUserLifecycle(
+            uow_factory=uow,
+            clock=clock,
+            revocations=revocations,
+            secrets=secrets,
+            secret_hasher=secret_hasher,
+        ),
         find_platform_user_id=FindPlatformUserId(uow_factory=uow),
         student_registers=StudentRegisters(uow_factory=uow, clock=clock, school_time=school_time),
         staff_attendance=StaffAttendance(
@@ -514,6 +586,14 @@ def build_container(
         "identity.user_invited": [
             SendInviteEmail(email=email, school_app_url=settings.school_app_url)
         ],
+        "identity.password_reset_requested": [
+            SendPasswordResetEmail(
+                email=email,
+                school_app_url=settings.school_app_url,
+                console_app_url=settings.console_app_url,
+            )
+        ],
+        "identity.password_changed": [SendPasswordChangedEmail(email=email)],
     }
     invoice_email = SendPlatformInvoiceEmail(
         email=email,

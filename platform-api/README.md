@@ -505,3 +505,47 @@ Seeds are AES-256-GCM encrypted with `MASMS_DATA_KEYS` (rotate by adding a key i
 A lost phone is reset by another admin, or on the server with
 `python -m app.presentation.cli reset-platform-mfa --email E`.
 
+
+## School two-step verification
+
+Required for the director, school admin, bursar and IT admin; optional for everyone else.
+
+- Sign-in, email verification (`/schools/{slug}/verify`) and invite acceptance return either a
+  session or `{next_step, challenge_token}`, the same shape as the console. Finish at
+  `/api/v1/auth/mfa/verify`, or `/mfa/enrolment` then `/mfa/enrolment/confirm`.
+- Anyone else turns it on from settings: `POST /auth/mfa/setup`, then `/auth/mfa/setup/confirm`
+  with the first code (returns 10 recovery codes). `POST /auth/mfa/disable` with a code turns it
+  off, except for the roles that need it (`mfa_required`).
+- `POST /auth/mfa/recovery-codes` replaces the recovery codes (needs a current app code).
+- A lost phone: someone with `users:update` calls `POST /users/{id}/mfa/reset` (never for
+  themselves). The person is signed out everywhere.
+- Someone given a role that needs it is signed out and sets it up at the next sign-in.
+- `/auth/me` shows `mfa_enabled` and `mfa_required`.
+
+## Account security (both realms)
+
+The same routes exist under `/api/v1/auth` (school) and `/api/v1/platform/auth` (console).
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| POST | `/password/forgot` | Emails a reset link (30 minutes, single use, newest link only). Same answer whether or not the account exists |
+| POST | `/password/reset` | New password from the link. Lifts any lockout, signs out every device, emails a notice. Two-step verification still applies at the next sign-in |
+| POST | `/password` | Change password with the current one. Other devices are signed out |
+| GET | `/devices` | Where you're signed in, with `current` |
+| DELETE | `/devices/{id}` | Sign one device out |
+| POST | `/devices/sign-out-others` | Sign out everywhere else |
+
+Revoked sessions are refused at once: their access tokens go on a deny list in Redis for as
+long as they could still be valid (`session_ended`), so sign-out, resets and role changes don't
+wait for the 15-minute token to expire. Set `MASMS_CONSOLE_APP_URL` for console reset links.
+
+## Looking after school accounts
+
+| Method | Path | Who |
+| --- | --- | --- |
+| PATCH | `/api/v1/users/{id}` | `users:update` (+ `roles:assign` to give or take leadership roles): name, roles, capabilities, sections. Access changes sign the person out |
+| POST | `/api/v1/users/{id}/deactivate`, `/reactivate` | `users:update`: close the account of someone who has left (records stay), and reopen it |
+| POST | `/api/v1/users/{id}/invite` | `users:create`: a fresh invitation link; older links stop working |
+
+Nobody changes their own roles or closes their own account, and the school owner always stays
+director.

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
+from app.domain.identity.mfa import school_mfa_required
 from app.domain.identity.roles import Realm
 from app.domain.shared.errors import NotFound
 from app.use_cases.shared.ports import Scope, UnitOfWorkFactory
@@ -23,6 +24,9 @@ class CurrentUser:
     permissions: list[str]
     primary_owner: bool
     last_login_at: datetime | None
+    mfa_enabled: bool
+    #: Two-step verification can't be turned off for this account.
+    mfa_required: bool
 
 
 class GetCurrentUser:
@@ -49,4 +53,6 @@ class GetCurrentUser:
             permissions=sorted(user.permissions.grants),
             primary_owner=user.primary_owner,
             last_login_at=user.last_login_at,
+            mfa_enabled=user.mfa_enabled,
+            mfa_required=user.realm is Realm.PLATFORM or school_mfa_required(user.roles),
         )

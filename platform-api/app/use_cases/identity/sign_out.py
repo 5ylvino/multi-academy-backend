@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.use_cases.identity.revocations import SessionRevocations
 from app.use_cases.shared import audit
 from app.use_cases.shared.ports import Clock, Scope, SecretHasher, UnitOfWorkFactory
 
@@ -15,11 +16,17 @@ class SignOutCommand:
 
 class SignOut:
     def __init__(
-        self, *, uow_factory: UnitOfWorkFactory, secret_hasher: SecretHasher, clock: Clock
+        self,
+        *,
+        uow_factory: UnitOfWorkFactory,
+        secret_hasher: SecretHasher,
+        clock: Clock,
+        revocations: SessionRevocations,
     ) -> None:
         self._uow_factory = uow_factory
         self._secret_hasher = secret_hasher
         self._clock = clock
+        self._revocations = revocations
 
     async def __call__(self, cmd: SignOutCommand) -> None:
         async with self._uow_factory(Scope.registry()) as uow:
@@ -42,3 +49,4 @@ class SignOut:
                 )
             )
             await uow.commit()
+        await self._revocations.revoke([session.family_id])

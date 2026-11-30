@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 from datetime import UTC, datetime
 from typing import Any
@@ -43,8 +44,66 @@ async def register_and_verify(
         f"/api/v1/schools/{slug}/verify", json={"email": email, "code": mailbox.last_code()}
     )
     assert verify.status_code == 200, verify.text
-    body: dict[str, Any] = verify.json()
-    return body
+    # The director always needs two-step verification: set it up like a real person would.
+    return await finish_school_auth(client, verify.json(), email)
+
+
+#: Authenticator secrets of school users enrolled during a test, by email, and the last
+#: 30-second step each one used (the server refuses a code from the same step twice).
+SCHOOL_MFA: dict[str, bytes] = {}
+_LAST_STEP: dict[str, int] = {}
+
+
+async def _next_code(email: str) -> str:
+    email = email.lower()
+    secret = SCHOOL_MFA[email]
+    now = totp.time_step(datetime.now(UTC))
+    step = max(now, _LAST_STEP.get(email, now - 1) + 1)
+    while step > now + 1:  # both allowed steps used: wait for the next one
+        await asyncio.sleep(1)
+        now = totp.time_step(datetime.now(UTC))
+    _LAST_STEP[email] = step
+    return totp.code_at(secret, step)
+
+
+async def finish_school_auth(
+    client: httpx.AsyncClient, body: dict[str, Any], email: str
+) -> dict[str, Any]:
+    """Turn a school sign-in, verify or invite-accept answer into a session, completing the
+    second step (enrolment or a code) when the server asks for one."""
+    step = body.get("next_step")
+    if step is None:
+        return body
+    token = body["challenge_token"]
+    if step == "enrol":
+        setup = await client.post("/api/v1/auth/mfa/enrolment", json={"challenge_token": token})
+        assert setup.status_code == 200, setup.text
+        SCHOOL_MFA[email.lower()] = secret_from_setup(setup.json())
+        _LAST_STEP.pop(email.lower(), None)
+        done = await client.post(
+            "/api/v1/auth/mfa/enrolment/confirm",
+            json={"challenge_token": token, "code": await _next_code(email)},
+        )
+        assert done.status_code == 200, done.text
+        session: dict[str, Any] = done.json()["session"]
+        return session
+    verified = await client.post(
+        "/api/v1/auth/mfa/verify", json={"challenge_token": token, "code": await _next_code(email)}
+    )
+    assert verified.status_code == 200, verified.text
+    result: dict[str, Any] = verified.json()
+    return result
+
+
+async def school_sign_in(
+    client: httpx.AsyncClient, slug: str, email: str, password: str = ADMIN_PASSWORD
+) -> dict[str, Any]:
+    """Sign a school user in, with the second step if their account needs one."""
+    resp = await client.post(
+        "/api/v1/auth/sign-in", json={"school": slug, "email": email, "password": password}
+    )
+    assert resp.status_code == 200, resp.text
+    return await finish_school_auth(client, resp.json(), email)
 
 
 def secret_from_setup(setup: dict[str, Any]) -> bytes:

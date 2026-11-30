@@ -6,7 +6,7 @@ import base64
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, exists, not_, or_, select, update
+from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select, update
 from sqlalchemy import delete as sa_delete
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domain.identity.guardians import GuardianLink, Relationship
 from app.domain.identity.invite import UserInvite
 from app.domain.identity.mfa import TotpFactor
-from app.domain.identity.repositories import SectionFilter
+from app.domain.identity.repositories import SectionFilter, SessionSummary
 from app.domain.identity.roles import Realm
 from app.domain.identity.session import RefreshSession
 from app.domain.identity.user import UserAccount, UserStatus
@@ -30,6 +30,7 @@ from app.infrastructure.persistence.models.identity import (
     GuardianLinkRow,
     PlatformMfaFactorRow,
     PlatformUserRow,
+    SchoolMfaFactorRow,
     SchoolUserRow,
     UserInviteRow,
 )
@@ -341,6 +342,19 @@ class SqlInviteRepository:
             accepted_at=row.accepted_at,
         )
 
+    async def expire_open(self, user_id: UUID, now: datetime) -> None:
+        """Retire every unused invitation of the person (a new one replaces them)."""
+        await self._s.execute(
+            update(UserInviteRow)
+            .where(
+                UserInviteRow.user_id == user_id,
+                UserInviteRow.accepted_at.is_(None),
+                UserInviteRow.expires_at > now,
+            )
+            .values(expires_at=now)
+            .execution_options(synchronize_session=False)
+        )
+
     async def save(self, invite: UserInvite) -> None:
         await self._s.execute(
             update(UserInviteRow)
@@ -415,14 +429,55 @@ class SqlRefreshSessionRepository:
         )
         return int(result.rowcount)  # type: ignore[attr-defined]
 
-    async def revoke_all_for_user(self, user_id: UUID, now: datetime) -> int:
-        result = await self._s.execute(
-            update(AuthSessionRow)
-            .where(AuthSessionRow.user_id == user_id, AuthSessionRow.revoked_at.is_(None))
+    async def active_for_user(self, user_id: UUID, now: datetime) -> list[SessionSummary]:
+        a = AuthSessionRow
+        started = (
+            select(a.family_id, func.min(a.issued_at).label("started_at"))
+            .where(a.user_id == user_id)
+            .group_by(a.family_id)
+            .subquery()
+        )
+        rows = (
+            await self._s.execute(
+                select(a, started.c.started_at)
+                .join(started, started.c.family_id == a.family_id)
+                .where(
+                    a.user_id == user_id,
+                    a.revoked_at.is_(None),
+                    a.replaced_by.is_(None),
+                    a.expires_at > now,
+                )
+                .order_by(a.issued_at.desc())
+            )
+        ).all()
+        return [
+            SessionSummary(
+                family_id=row.family_id,
+                started_at=started_at,
+                last_active_at=row.last_used_at or row.issued_at,
+                expires_at=row.expires_at,
+                user_agent=row.user_agent,
+                ip_address=str(row.ip_address) if row.ip_address else None,
+            )
+            for row, started_at in rows
+        ]
+
+    async def revoke_all_for_user(
+        self, user_id: UUID, now: datetime, *, keep_family: UUID | None = None
+    ) -> set[UUID]:
+        """Revoke every session of the person (except ``keep_family``); returns the families
+        that were still open, so their access tokens can be refused too."""
+        a = AuthSessionRow
+        stmt = (
+            update(a)
+            .where(a.user_id == user_id, a.revoked_at.is_(None))
             .values(revoked_at=now)
+            .returning(a.family_id)
             .execution_options(synchronize_session=False)
         )
-        return int(result.rowcount)  # type: ignore[attr-defined]
+        if keep_family is not None:
+            stmt = stmt.where(a.family_id != keep_family)
+        return set((await self._s.scalars(stmt)).all())
 
 
 class SqlMfaRepository:
@@ -458,6 +513,57 @@ class SqlMfaRepository:
     async def delete(self, user_id: UUID) -> None:
         await self._s.execute(
             sa_delete(PlatformMfaFactorRow).where(PlatformMfaFactorRow.user_id == user_id)
+        )
+
+
+class SqlSchoolMfaRepository:
+    """School users' factors. Reads and writes stay inside the current tenant (RLS)."""
+
+    def __init__(self, session: AsyncSession, scope: ScopeState) -> None:
+        self._s = session
+        self._scope = scope
+
+    @property
+    def _tid(self) -> UUID:
+        if self._scope.tenant_id is None:
+            raise RuntimeError("School MFA needs a tenant scope.")
+        return self._scope.tenant_id
+
+    async def get(self, user_id: UUID) -> TotpFactor | None:
+        row = await self._s.get(SchoolMfaFactorRow, (self._tid, user_id), with_for_update=True)
+        if row is None:
+            return None
+        return TotpFactor(
+            id=row.id,
+            user_id=row.user_id,
+            secret_ciphertext=row.secret_ciphertext,
+            created_at=row.created_at,
+            confirmed_at=row.confirmed_at,
+            last_used_step=row.last_used_step,
+            recovery_code_hashes=list(row.recovery_code_hashes),
+        )
+
+    async def upsert(self, factor: TotpFactor) -> None:
+        values = {
+            "id": factor.id,
+            "secret_ciphertext": factor.secret_ciphertext,
+            "created_at": factor.created_at,
+            "confirmed_at": factor.confirmed_at,
+            "last_used_step": factor.last_used_step,
+            "recovery_code_hashes": list(factor.recovery_code_hashes),
+        }
+        stmt = pg_insert(SchoolMfaFactorRow).values(
+            tenant_id=self._tid, user_id=factor.user_id, **values
+        )
+        await self._s.execute(
+            stmt.on_conflict_do_update(index_elements=["tenant_id", "user_id"], set_=values)
+        )
+
+    async def delete(self, user_id: UUID) -> None:
+        await self._s.execute(
+            sa_delete(SchoolMfaFactorRow).where(
+                SchoolMfaFactorRow.tenant_id == self._tid, SchoolMfaFactorRow.user_id == user_id
+            )
         )
 
 

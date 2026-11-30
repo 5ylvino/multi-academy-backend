@@ -13,7 +13,13 @@ from app.presentation.http.v1.audit import routes as audit
 from app.presentation.http.v1.communication import routes as communication
 from app.presentation.http.v1.finance import online_routes, spending_routes
 from app.presentation.http.v1.finance import routes as finance
-from app.presentation.http.v1.identity import guardian_routes, mfa_routes, users
+from app.presentation.http.v1.identity import (
+    account_routes,
+    guardian_routes,
+    mfa_routes,
+    school_mfa_routes,
+    users,
+)
 from app.presentation.http.v1.identity import routes as identity
 from app.presentation.http.v1.inventory import routes as inventory
 from app.presentation.http.v1.operations import (
@@ -32,6 +38,9 @@ api_router = APIRouter()
 api_router.include_router(identity.school_router)
 api_router.include_router(identity.platform_router)
 api_router.include_router(mfa_routes.router)
+api_router.include_router(school_mfa_routes.router)
+api_router.include_router(account_routes.school_router)
+api_router.include_router(account_routes.platform_router)
 api_router.include_router(tenancy.school_router)
 api_router.include_router(tenancy.platform_router)
 api_router.include_router(platform.router)

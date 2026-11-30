@@ -9,6 +9,10 @@ from fastapi import APIRouter, Query, Request, status
 
 from app.presentation.http.dependencies.auth import PlatformPrincipal, SchoolPrincipal
 from app.presentation.http.dependencies.context import ClientInfoDep, UseCasesDep
+from app.presentation.http.v1.identity.mfa_schemas import (
+    MfaChallengeResponse,
+    session_or_challenge,
+)
 from app.presentation.http.v1.identity.schemas import SessionResponse
 from app.presentation.http.v1.schemas import PageMeta
 from app.presentation.http.v1.tenancy.schemas import (
@@ -59,14 +63,16 @@ async def register_school(
     return RegisterSchoolResponse.model_validate(result)
 
 
-@school_router.post("/schools/{slug}/verify", response_model=SessionResponse)
+@school_router.post("/schools/{slug}/verify", response_model=MfaChallengeResponse | SessionResponse)
 async def verify_school(
     slug: str, body: VerifySchoolRequest, uc: UseCasesDep, client: ClientInfoDep
-) -> SessionResponse:
+) -> MfaChallengeResponse | SessionResponse:
+    """Signs the director in, or (two-step verification is required for them) returns an
+    "enrol" challenge to set up the authenticator app first."""
     issued = await uc.verify_school_email(
         VerifySchoolEmailCommand(slug=slug, email=body.email, code=body.code, client=client)
     )
-    return SessionResponse.of(issued)
+    return session_or_challenge(issued)
 
 
 @school_router.post("/schools/{slug}/verification/resend", status_code=status.HTTP_202_ACCEPTED)

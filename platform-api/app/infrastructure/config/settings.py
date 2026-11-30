@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     #: Owner-console staff must use an authenticator app. Only tests may turn this off.
     platform_mfa_required: bool = True
     mfa_issuer: str = "MA-SMS Console"
+    #: Name school users see in their authenticator app.
+    school_mfa_issuer: str = "MA-SMS"
 
     cors_school_origins: list[str] = Field(default_factory=list)
     cors_platform_origins: list[str] = Field(default_factory=list)
@@ -70,6 +72,8 @@ class Settings(BaseSettings):
 
     #: Public base URL of the school web app; invite and reset links point here.
     school_app_url: str = "http://localhost:3000"
+    #: Public base URL of the owner console; console password reset links point here.
+    console_app_url: str = "http://localhost:3001"
     #: Public base URL of this API; payment providers send webhooks here.
     public_api_url: str = "http://localhost:8000"
     #: Where the provider sends the parent back after paying. Defaults to the school app.

@@ -7,7 +7,10 @@ from fastapi import APIRouter, status
 from app.domain.identity.roles import Realm
 from app.presentation.http.dependencies.auth import PlatformPrincipal, SchoolPrincipal
 from app.presentation.http.dependencies.context import ClientInfoDep, UseCasesDep
-from app.presentation.http.v1.identity.mfa_schemas import MfaChallengeResponse
+from app.presentation.http.v1.identity.mfa_schemas import (
+    MfaChallengeResponse,
+    session_or_challenge,
+)
 from app.presentation.http.v1.identity.schemas import (
     CurrentUserResponse,
     PlatformSignInRequest,
@@ -24,10 +27,12 @@ school_router = APIRouter(prefix="/auth", tags=["school auth"])
 platform_router = APIRouter(prefix="/platform/auth", tags=["platform auth"])
 
 
-@school_router.post("/sign-in", response_model=SessionResponse)
+@school_router.post("/sign-in", response_model=MfaChallengeResponse | SessionResponse)
 async def school_sign_in(
     body: SchoolSignInRequest, uc: UseCasesDep, client: ClientInfoDep
-) -> SessionResponse:
+) -> MfaChallengeResponse | SessionResponse:
+    """A session, or a challenge when two-step verification is needed: finish at
+    ``/auth/mfa/*``."""
     issued = await uc.school_sign_in(
         SignInCommand(
             realm=Realm.SCHOOL,
@@ -37,9 +42,7 @@ async def school_sign_in(
             client=client,
         )
     )
-    if isinstance(issued, MfaChallenge):  # school sign-in has no second step yet
-        raise RuntimeError("unexpected MFA challenge for a school sign-in")
-    return SessionResponse.of(issued)
+    return session_or_challenge(issued)
 
 
 @school_router.post("/refresh", response_model=SessionResponse)

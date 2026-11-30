@@ -42,3 +42,16 @@ class SchoolUserResponse(ApiModel):
 class SchoolUserPage(ApiModel):
     items: list[SchoolUserResponse]
     page: PageMeta
+
+
+class UpdateUserRequest(ApiModel):
+    """Only the fields sent change."""
+
+    full_name: str | None = Field(default=None, min_length=2, max_length=160)
+    roles: list[str] | None = Field(default=None, min_length=1, max_length=8)
+    capabilities: list[str] | None = Field(default=None, max_length=64)
+    section_ids: list[UUID] | None = Field(default=None, max_length=3)
+
+
+class DeactivateUserRequest(ApiModel):
+    reason: str = Field(default="", max_length=300, description="Why, for the activity log")
