@@ -42,7 +42,6 @@ class OutboxRelay:
     async def run_once(self) -> int:
         """Process one batch. Returns how many events were handled (successfully or not)."""
         async with self._factory() as session, session.begin():
-            await session.execute(select(func.set_config("app.rls_bypass", "on", True)))
             rows = list(
                 (
                     await session.scalars(

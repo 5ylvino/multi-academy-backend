@@ -110,7 +110,7 @@ class SqlAlchemyUnitOfWork:
         self.academics = SqlAcademicsRepository(s, self._scope)
         self.sections = SqlSectionRepository(s, self._scope)
         self.finance = SqlFinanceRepository(s, self._scope)
-        self.audit_log = SqlAuditLogRepository(s)
+        self.audit_log = SqlAuditLogRepository(s, self._scope)
         self.online_payments = SqlOnlinePaymentRepository(s, self._scope)
         self.subscriptions = SqlSubscriptionRepository(s, self._scope)
         self.spending = SqlSpendingRepository(s, self._scope)
@@ -228,16 +228,23 @@ def _json_safe(value: object) -> object:
 
 
 class SqlAlchemyUnitOfWorkFactory:
-    """Routes read-only work to a replica when one is configured."""
+    """Routes platform-wide work to the console role, and other read-only work to a replica when
+    one is configured. Only the console role can reach the console schema and lift tenant
+    isolation, so school requests can never do either, whatever they set."""
 
     def __init__(
         self,
         primary: async_sessionmaker[AsyncSession],
         replica: async_sessionmaker[AsyncSession] | None = None,
+        *,
+        console: async_sessionmaker[AsyncSession] | None = None,
     ) -> None:
         self._primary = primary
         self._replica = replica
+        self._console = console or primary
 
     def __call__(self, scope: Scope, *, read_only: bool = False) -> SqlAlchemyUnitOfWork:
+        if scope.platform:
+            return SqlAlchemyUnitOfWork(self._console, scope, read_only=read_only)
         factory = self._replica if read_only and self._replica is not None else self._primary
         return SqlAlchemyUnitOfWork(factory, scope, read_only=read_only)

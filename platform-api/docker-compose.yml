@@ -39,6 +39,7 @@ services:
     environment:
       MASMS_ENVIRONMENT: development
       MASMS_DATABASE_URL: postgresql+asyncpg://masms_app:app@postgres:5432/masms
+      MASMS_CONSOLE_DATABASE_URL: postgresql+asyncpg://masms_console:console@postgres:5432/masms
       MASMS_REDIS_URL: redis://redis:6379/0
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
@@ -52,6 +53,7 @@ services:
     environment:
       MASMS_ENVIRONMENT: development
       MASMS_DATABASE_URL: postgresql+asyncpg://masms_app:app@postgres:5432/masms
+      MASMS_CONSOLE_DATABASE_URL: postgresql+asyncpg://masms_console:console@postgres:5432/masms
       MASMS_REDIS_URL: redis://redis:6379/0
     depends_on:
       migrate: {condition: service_completed_successfully}

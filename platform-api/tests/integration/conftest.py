@@ -3,6 +3,7 @@
 Environment:
   TEST_DATABASE_URL            app role, e.g. postgresql+asyncpg://masms_app:app@localhost:5432/masms_test
   TEST_MIGRATION_DATABASE_URL  owner role used for migrations and cleanup
+  TEST_CONSOLE_DATABASE_URL    console role (member of the app role), for platform-wide work
   TEST_REDIS_URL               e.g. redis://localhost:6379/15
 """
 
@@ -31,10 +32,11 @@ from tests.fakes.paystack import BASE_URL, FakePaystack
 APP_URL = os.environ.get("TEST_DATABASE_URL")
 OWNER_URL = os.environ.get("TEST_MIGRATION_DATABASE_URL")
 REDIS_URL = os.environ.get("TEST_REDIS_URL")
+CONSOLE_URL = os.environ.get("TEST_CONSOLE_DATABASE_URL")
 
 pytestmark = pytest.mark.integration
 
-if not (APP_URL and OWNER_URL and REDIS_URL):
+if not (APP_URL and OWNER_URL and REDIS_URL and CONSOLE_URL):
     pytest.skip("integration settings not provided", allow_module_level=True)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -96,6 +98,7 @@ def settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         object_store_path=str(tmp_path_factory.mktemp("objects")),
         environment=Environment.TEST,
         database_url=APP_URL,  # type: ignore[arg-type]
+        console_database_url=CONSOLE_URL,  # type: ignore[arg-type]
         redis_url=REDIS_URL,  # type: ignore[arg-type]
         log_json=False,
         log_level="WARNING",
@@ -112,7 +115,8 @@ async def container(
         tables = [
             r["tablename"]
             for r in await conn.fetch(
-                "SELECT tablename FROM pg_tables WHERE schemaname='public' "
+                "SELECT schemaname || '.' || tablename AS tablename FROM pg_tables "
+                "WHERE schemaname IN ('public', 'console') "
                 "AND tablename NOT IN ('alembic_version','plans')"
             )
         ]
@@ -188,3 +192,9 @@ def owner_dsn() -> str:
 @pytest.fixture
 def app_dsn() -> str:
     return _plain(APP_URL or "")
+
+
+@pytest.fixture
+def console_dsn() -> str:
+    """The console role: the only runtime role that can lift tenant isolation."""
+    return _plain(CONSOLE_URL or "")

@@ -38,7 +38,9 @@ def _png() -> bytes:
 
 def _renderer(container: Container, renderer: Any = None) -> RenderDocument:
     return RenderDocument(
-        uow_factory=SqlAlchemyUnitOfWorkFactory(container.session_factory),
+        uow_factory=SqlAlchemyUnitOfWorkFactory(
+            container.session_factory, console=container.console_session_factory
+        ),
         clock=SystemClock(),
         store=LocalObjectStore(container.settings.object_store_path),
         renderer=renderer or ReportLabRenderer(),

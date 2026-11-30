@@ -26,6 +26,8 @@ def _production(**overrides: Any) -> Settings:
         "object_store_access_key_id": "nak_live_x",
         "object_store_secret_access_key": SecretStr("nsk_live_x"),
         "platform_bank_transfer_details": "GTBank 0123456789, MA-SMS Ltd",
+        "database_url": SecretStr("postgresql+asyncpg://masms_app:x@db/masms"),
+        "console_database_url": SecretStr("postgresql+asyncpg://masms_console:y@db/masms"),
     }
     base.update(overrides)
     return Settings(**base)
@@ -38,6 +40,11 @@ def test_safe_production_settings_load() -> None:
 @pytest.mark.parametrize(
     ("override", "message"),
     [
+        ({"console_database_url": None}, "MASMS_CONSOLE_DATABASE_URL is required"),
+        (
+            {"console_database_url": SecretStr("postgresql+asyncpg://masms_app:x@db/masms")},
+            "must use its own role",
+        ),
         ({"data_keys": {}}, "MASMS_DATA_KEYS"),
         ({"platform_mfa_required": False}, "MFA_REQUIRED"),
         ({"jwt_private_key_pem": None}, "JWT_PRIVATE_KEY"),

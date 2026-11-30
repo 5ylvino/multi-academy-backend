@@ -37,6 +37,19 @@ protected by row-level security (`tenant_isolation` policy). The unit of work se
 behind PgBouncer in transaction mode. The app must connect as a **non-superuser** role
 (`masms_app`), because superusers bypass RLS. Migrations run as the owner role.
 
+Database roles (created by `deploy/postgres/init.sql`; set the same up on any host):
+
+| Role | Used by | Can |
+| --- | --- | --- |
+| `masms_owner` | migrations | owns every table |
+| `masms_app` | school API (`MASMS_DATABASE_URL`) | one school's rows per transaction; no access to schema `console`; reads owner-staff names only through the `platform_staff_names` view |
+| `masms_console` | owner-console requests and the outbox relay (`MASMS_CONSOLE_DATABASE_URL`) | member of `masms_app`, plus the `console` schema; the only role whose `app.rls_bypass` setting is honoured |
+
+Both app roles are `NOSUPERUSER NOBYPASSRLS`. Production refuses to start unless
+`MASMS_CONSOLE_DATABASE_URL` is set and differs from `MASMS_DATABASE_URL`. After creating the
+roles, run `GRANT masms_app TO masms_console` once as a superuser (migrations can't grant role
+membership).
+
 ## Run locally
 
 ```bash
@@ -68,6 +81,7 @@ uv run lint-imports
 # Integration tests need Postgres + Redis:
 TEST_DATABASE_URL=postgresql+asyncpg://masms_app:app@localhost:5432/masms_test \
 TEST_MIGRATION_DATABASE_URL=postgresql+asyncpg://masms_owner:owner@localhost:5432/masms_test \
+TEST_CONSOLE_DATABASE_URL=postgresql+asyncpg://masms_console:console@localhost:5432/masms_test \
 TEST_REDIS_URL=redis://localhost:6379/15 uv run pytest --cov
 ```
 

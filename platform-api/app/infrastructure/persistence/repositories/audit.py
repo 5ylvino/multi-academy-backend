@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Column, MetaData, String, Table, and_, literal, or_, select
+from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.persistence.models.identity import PlatformUserRow, SchoolUserRow
 from app.infrastructure.persistence.models.system import AuditEventRow
+from app.infrastructure.persistence.repositories.scope_state import ScopeState
 from app.use_cases.shared.ports import AuditFilter, AuditRecord
+
+#: Console staff names for school screens (id and name only); the app role can't read the
+#: console schema itself. A view, so it is declared here rather than among the tables.
+_STAFF_NAMES = Table(
+    "platform_staff_names",
+    MetaData(),
+    Column("id", PgUUID(as_uuid=True)),
+    Column("full_name", String(120)),
+)
 
 
 def _escape_like(value: str) -> str:
@@ -15,20 +26,22 @@ def _escape_like(value: str) -> str:
 
 
 class SqlAuditLogRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, scope: ScopeState) -> None:
         self._s = session
+        self._scope = scope
 
     async def search(self, query: AuditFilter) -> list[AuditRecord]:
         a = AuditEventRow
         school = SchoolUserRow
-        platform = PlatformUserRow
+        platform = PlatformUserRow.__table__ if self._scope.platform else _STAFF_NAMES
+        platform_email = platform.c.email if self._scope.platform else literal(None, String)
         stmt = (
             select(
                 a,
                 school.full_name,
                 school.email,
-                platform.full_name,
-                platform.email,
+                platform.c.full_name,
+                platform_email,
             )
             .outerjoin(
                 school,
@@ -38,7 +51,7 @@ class SqlAuditLogRepository:
                     school.id == a.actor_id,
                 ),
             )
-            .outerjoin(platform, and_(a.actor_realm == "platform", platform.id == a.actor_id))
+            .outerjoin(platform, and_(a.actor_realm == "platform", platform.c.id == a.actor_id))
         )
         if query.tenant_id is not None:
             stmt = stmt.where(a.tenant_id == query.tenant_id)

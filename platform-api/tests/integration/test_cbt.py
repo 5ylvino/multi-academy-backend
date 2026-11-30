@@ -85,7 +85,12 @@ def _right(paper: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 async def test_bank_test_and_results(
-    client: httpx.AsyncClient, container: Container, mailbox: Mailbox, owner_dsn: str, app_dsn: str
+    client: httpx.AsyncClient,
+    container: Container,
+    mailbox: Mailbox,
+    owner_dsn: str,
+    app_dsn: str,
+    console_dsn: str,
 ) -> None:
     sc = await _gradebook_school(client, container, mailbox, "cbt")
     parent = await _parent(client, container, mailbox, sc, "cbt")
@@ -259,7 +264,7 @@ async def test_bank_test_and_results(
     assert any("Results are out" in n["title"] for n in notices.json()["items"]), notices.text
 
     # The database itself refuses to change a submitted mark or a published paper.
-    conn = await asyncpg.connect(app_dsn)
+    conn = await asyncpg.connect(console_dsn)
     try:
         await conn.execute("SET app.rls_bypass = 'on'")
         with pytest.raises(asyncpg.CheckViolationError):

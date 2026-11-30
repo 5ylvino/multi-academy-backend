@@ -62,7 +62,11 @@ class PlatformUserRow(_UserColumns, Base):
 
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
 
-    __table_args__ = (UniqueConstraint("email", name="uq_platform_users_email"),)
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_platform_users_email"),
+        # Owner-console data: the school-facing database role can't reach this schema.
+        {"schema": "console"},
+    )
 
 
 class PlatformMfaFactorRow(Base):
@@ -80,7 +84,10 @@ class PlatformMfaFactorRow(Base):
         ARRAY(String(64)), server_default=text("'{}'")
     )
 
-    __table_args__ = (ForeignKeyConstraint(["user_id"], ["platform_users.id"], ondelete="CASCADE"),)
+    __table_args__ = (
+        ForeignKeyConstraint(["user_id"], ["console.platform_users.id"], ondelete="CASCADE"),
+        {"schema": "console"},
+    )
 
 
 class SchoolMfaFactorRow(Base):

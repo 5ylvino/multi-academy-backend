@@ -31,8 +31,24 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+#: Schemas the models live in. Others (extensions, the provider's own) are left alone.
+SCHEMAS = {"console"}
+
+
+def _include_name(name, type_, parent_names) -> bool:  # type: ignore[no-untyped-def]
+    if type_ == "schema":
+        return name is None or name in SCHEMAS
+    return True
+
+
 def _run(connection) -> None:  # type: ignore[no-untyped-def]
-    context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        compare_type=True,
+        include_schemas=True,
+        include_name=_include_name,
+    )
     with context.begin_transaction():
         context.run_migrations()
 

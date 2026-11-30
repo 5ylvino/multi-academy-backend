@@ -166,7 +166,9 @@ async def test_results_release_to_families(
     box = _Outbox()
     handler = SendReportCardEmails(
         email=box,
-        uow_factory=SqlAlchemyUnitOfWorkFactory(container.session_factory),
+        uow_factory=SqlAlchemyUnitOfWorkFactory(
+            container.session_factory, console=container.console_session_factory
+        ),
         school_app_url="https://app.example",
     )
     await handler(events[0])
@@ -197,7 +199,9 @@ async def test_results_release_to_families(
     quiet = _Outbox()
     await SendReportCardEmails(
         email=quiet,
-        uow_factory=SqlAlchemyUnitOfWorkFactory(container.session_factory),
+        uow_factory=SqlAlchemyUnitOfWorkFactory(
+            container.session_factory, console=container.console_session_factory
+        ),
         school_app_url="https://app.example",
     )(events[0])
     assert quiet.sent == []

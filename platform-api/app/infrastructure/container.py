@@ -232,6 +232,7 @@ class Container:
     tokens: JwtTokenService
     outbox: OutboxRelay
     session_factory: async_sessionmaker[AsyncSession]
+    console_session_factory: async_sessionmaker[AsyncSession]
     _engines: list[AsyncEngine] = field(default_factory=list)
     _redis: object | None = None
     _gateways: GatewayRegistry | None = None
@@ -330,7 +331,21 @@ def build_container(
         engines.append(replica)
         replica_factory = create_session_factory(replica)
     session_factory = create_session_factory(primary)
-    uow = SqlAlchemyUnitOfWorkFactory(session_factory, replica_factory)
+    if settings.console_database_url is not None:
+        console_engine = create_engine(
+            settings.console_database_url.get_secret_value(),
+            settings,
+            application_name=f"masms-{role}-console",
+        )
+        engines.append(console_engine)
+        console_factory = create_session_factory(console_engine)
+    else:
+        _log.warning(
+            "database.console_role_not_set",
+            detail="Set MASMS_CONSOLE_DATABASE_URL; platform-wide work uses the app role",
+        )
+        console_factory = session_factory
+    uow = SqlAlchemyUnitOfWorkFactory(session_factory, replica_factory, console=console_factory)
 
     redis = create_redis(settings.redis_url.get_secret_value())
     cache = RedisCache(redis)
@@ -680,6 +695,7 @@ def build_container(
         tokens=tokens,
         outbox=outbox,
         session_factory=session_factory,
+        console_session_factory=console_factory,
         _engines=engines,
         _redis=redis,
         _gateways=gateways,

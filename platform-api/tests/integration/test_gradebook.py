@@ -124,7 +124,11 @@ async def test_scheme_and_scale(
 
 
 async def test_marks_to_approval(
-    client: httpx.AsyncClient, container: Container, mailbox: Mailbox, app_dsn: str
+    client: httpx.AsyncClient,
+    container: Container,
+    mailbox: Mailbox,
+    app_dsn: str,
+    console_dsn: str,
 ) -> None:
     sc = await _gradebook_school(client, container, mailbox, "marks")
     maths, principal, vice, teacher = sc["maths"], sc["principal"], sc["vice"], sc["teacher"]
@@ -213,7 +217,7 @@ async def test_marks_to_approval(
     assert [(w["subject_name"], w["status"]) for w in waiting] == [("Mathematics", "submitted")]
 
     # The database refuses changes to marks on a sheet that isn't a draft.
-    conn = await asyncpg.connect(app_dsn)
+    conn = await asyncpg.connect(console_dsn)
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.rls_bypass', 'on', true)")

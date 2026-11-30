@@ -231,7 +231,9 @@ async def test_monthly_pay_run_from_profiles_to_payslips(
     sender = _Outbox()
     await SendPayslipReadyEmails(
         email=sender,
-        uow_factory=SqlAlchemyUnitOfWorkFactory(container.session_factory),
+        uow_factory=SqlAlchemyUnitOfWorkFactory(
+            container.session_factory, console=container.console_session_factory
+        ),
         school_app_url="https://app.example",
     )(events[0])
     assert {m.to for m in sender.sent} == {"teacher@payday.ng", "bursar@payday.ng"}

@@ -232,7 +232,9 @@ async def test_urgent_concern_emails_the_leads(
     box = _Outbox()
     await SendUrgentConcernAlert(
         email=box,
-        uow_factory=SqlAlchemyUnitOfWorkFactory(container.session_factory),
+        uow_factory=SqlAlchemyUnitOfWorkFactory(
+            container.session_factory, console=container.console_session_factory
+        ),
         school_app_url="https://app.example",
     )(events[0])
     assert [m.to for m in box.sent] == ["h@safeurgent.ng"]

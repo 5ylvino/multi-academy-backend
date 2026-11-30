@@ -31,6 +31,10 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://masms_app:masms_app@localhost:5432/masms"
     )
     database_read_url: SecretStr | None = None
+    #: The owner console's role (``masms_console``): the only one that can reach the console
+    #: schema and lift tenant isolation for platform-wide work. Unset in development, the app
+    #: URL is used, which works only if that role is a member of ``masms_console``.
+    console_database_url: SecretStr | None = None
     database_pool_size: int = Field(default=20, ge=1, le=200)
     database_max_overflow: int = Field(default=10, ge=0, le=200)
     database_pool_timeout: float = 5.0
@@ -154,6 +158,10 @@ class Settings(BaseSettings):
         problems: list[str] = []
         if self.jwt_private_key_pem is None:
             problems.append("MASMS_JWT_PRIVATE_KEY_PEM is required")
+        if self.console_database_url is None:
+            problems.append("MASMS_CONSOLE_DATABASE_URL is required (the masms_console role)")
+        elif self.console_database_url.get_secret_value() == self.database_url.get_secret_value():
+            problems.append("MASMS_CONSOLE_DATABASE_URL must use its own role, not the app's")
         if (
             "dev-only" in self.secret_pepper.get_secret_value()
             or len(self.secret_pepper.get_secret_value()) < 32

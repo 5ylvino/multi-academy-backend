@@ -190,7 +190,9 @@ async def test_urgent_alerts_are_emailed_to_the_audience(
     box = _Outbox()
     await SendUrgentAnnouncement(
         email=box,
-        uow_factory=SqlAlchemyUnitOfWorkFactory(container.session_factory),
+        uow_factory=SqlAlchemyUnitOfWorkFactory(
+            container.session_factory, console=container.console_session_factory
+        ),
         school_app_url="https://app.example",
     )(events[0])
     # P3 is s1 and s2, s1's parent, and its class teacher; nobody from JSS1.

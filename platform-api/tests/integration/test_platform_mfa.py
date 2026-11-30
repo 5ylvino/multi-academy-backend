@@ -86,7 +86,7 @@ async def test_recovery_codes_are_single_use(
     try:
         row = await conn.fetchrow(
             "SELECT secret_ciphertext, cardinality(recovery_code_hashes) AS left "
-            "FROM platform_mfa_factors"
+            "FROM console.platform_mfa_factors"
         )
         await conn.execute("SET app.rls_bypass = 'on'")  # the audit trail has RLS
         audited = await conn.fetchval(
