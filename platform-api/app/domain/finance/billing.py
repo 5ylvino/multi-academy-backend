@@ -113,6 +113,8 @@ class InvoiceKind(StrEnum):
     #: arrears carried in: from before the school used this platform, or a joining student's
     #: unpaid fees agreed with their previous school
     BALANCE_FORWARD = "balance_forward"
+    #: a school's late fee on another invoice of the same student (see ``late_fees``)
+    LATE_FEE = "late_fee"
 
 
 class InvoiceStatus(StrEnum):
@@ -169,6 +171,8 @@ class Invoice(AggregateRoot):
     void_reason: str | None = None
     #: The payment schedule from an instalment plan; empty means all of it is due on ``due_on``.
     instalments: list[Instalment] = field(default_factory=list)
+    #: For a late fee: the overdue invoice it was charged on.
+    late_fee_for: UUID | None = None
     version: int = 0
 
     @classmethod
@@ -192,6 +196,7 @@ class Invoice(AggregateRoot):
         extra_discounts: Sequence[tuple[str, int]] = (),
         plan: InstalmentPlan | None = None,
         term_start: date | None = None,
+        late_fee_for: UUID | None = None,
     ) -> Invoice:
         """``today`` is the school's local date, so due dates follow the school's calendar.
 
@@ -207,6 +212,8 @@ class Invoice(AggregateRoot):
             raise ValidationFailed("Too many items on one invoice.", details={"field": "lines"})
         if kind is InvoiceKind.TERM and term_id is None:
             raise ValidationFailed("A term invoice needs a term.", details={"field": "term_id"})
+        if (kind is InvoiceKind.LATE_FEE) != (late_fee_for is not None):
+            raise ValidationFailed("A late fee must name the invoice it is charged on.")
         if due_on < today:
             raise ValidationFailed(
                 "The due date can't be in the past.", details={"field": "due_on"}
@@ -260,6 +267,7 @@ class Invoice(AggregateRoot):
             issued_by=by,
             issued_at=now,
             instalments=instalments,
+            late_fee_for=late_fee_for,
         )
         if invoice.total.is_zero:  # fully covered by scholarships: nothing to collect
             invoice.status = InvoiceStatus.PAID

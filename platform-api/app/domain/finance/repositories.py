@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
 from app.domain.finance.billing import Invoice, InvoiceStatus, Scholarship
 from app.domain.finance.catalog import FeeItem, FinanceSettings
+from app.domain.finance.late_fees import LateFeeRules
 from app.domain.finance.ledger import Account, JournalEntry, StudentBalance
 from app.domain.finance.online import Checkout, GatewayAccount, GatewayProvider
 from app.domain.finance.payments import Allocation, Payment, Refund, RefundStatus
@@ -176,6 +177,25 @@ class FinanceRepository(Protocol):
     async def discount_rules(self) -> DiscountRules: ...
 
     async def save_discount_rules(self, rules: DiscountRules) -> None: ...
+
+    # late fees
+    async def late_fee_rules(self) -> LateFeeRules:
+        """The school's rules; the defaults (off) when it has never set any."""
+        ...
+
+    async def save_late_fee_rules(self, rules: LateFeeRules, now: datetime) -> None: ...
+
+    async def late_fee_candidates(
+        self, overdue_since: date, *, after: UUID | None, limit: int
+    ) -> list[UUID]:
+        """Open chargeable invoices with no late fee that had something due by
+        ``overdue_since``, in id order after ``after``. The rules decide which of them
+        actually owe a fee."""
+        ...
+
+    async def schools_with_late_fees(self) -> list[UUID]:
+        """Schools with late fees turned on. Platform scope only."""
+        ...
 
 
 class OnlinePaymentRepository(Protocol):

@@ -8,6 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, File, Form, Header, Query, Response, UploadFile, status
 
+from app.domain.finance.late_fees import LateFeeKind
 from app.domain.finance.proofs import MAX_FILE_BYTES
 from app.domain.shared.errors import ValidationFailed
 from app.presentation.http.dependencies.auth import SchoolPrincipal
@@ -25,6 +26,9 @@ from app.presentation.http.v1.finance.schemas import (
     InvoicePage,
     InvoiceRequest,
     InvoiceResponse,
+    LateFeeRulesRequest,
+    LateFeeRulesResponse,
+    LateFeeRunResponse,
     PaymentPage,
     PaymentRequest,
     PaymentResponse,
@@ -271,6 +275,36 @@ async def set_discount_rules(
         staff_child_bp=body.staff_child_bp,
     )
     return DiscountRulesModel.model_validate(view)
+
+
+@router.get("/late-fee-rules", response_model=LateFeeRulesResponse)
+async def get_late_fee_rules(principal: SchoolPrincipal, uc: UseCasesDep) -> LateFeeRulesResponse:
+    return LateFeeRulesResponse.model_validate(await uc.late_fees.rules(principal))
+
+
+@router.patch("/late-fee-rules", response_model=LateFeeRulesResponse)
+async def set_late_fee_rules(
+    body: LateFeeRulesRequest, principal: SchoolPrincipal, uc: UseCasesDep
+) -> LateFeeRulesResponse:
+    """Late fees are charged once per overdue invoice, as their own invoice. To waive one,
+    void that invoice with a reason; a waived fee is never charged again."""
+    view = await uc.late_fees.set_rules(
+        principal,
+        enabled=body.enabled,
+        kind=LateFeeKind(body.kind) if body.kind is not None else None,
+        flat_minor=body.flat_minor,
+        percent_bp=body.percent_bp,
+        grace_days=body.grace_days,
+        cap_minor=body.cap_minor,
+        clear_cap=body.clear_cap,
+    )
+    return LateFeeRulesResponse.model_validate(view)
+
+
+@router.post("/late-fees/run", response_model=LateFeeRunResponse)
+async def run_late_fees(principal: SchoolPrincipal, uc: UseCasesDep) -> LateFeeRunResponse:
+    """Charge due late fees now instead of waiting for the hourly run."""
+    return LateFeeRunResponse.model_validate(await uc.late_fees.run_now(principal))
 
 
 @router.post("/invoices", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)

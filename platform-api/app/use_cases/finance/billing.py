@@ -96,6 +96,7 @@ class InvoiceView:
     voided_at: datetime | None
     void_reason: str | None
     instalments: list[InstalmentView]
+    late_fee_for: UUID | None
 
     @classmethod
     def of(cls, i: Invoice) -> InvoiceView:
@@ -122,6 +123,7 @@ class InvoiceView:
             issued_at=i.issued_at,
             voided_at=i.voided_at,
             void_reason=i.void_reason,
+            late_fee_for=i.late_fee_for,
             instalments=[
                 InstalmentView(
                     due_on=p.due_on,

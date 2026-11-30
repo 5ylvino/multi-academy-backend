@@ -248,7 +248,14 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
   (by level) pays in full. A child gets the better of the family and staff discounts, and
   scholarships still apply on top.
 - Balance brought forward (`POST /finance/invoices/balance-forward`): arrears from before the
-  school used this system, as their own invoice kind. Late fees are not built yet.
+  school used this system, as their own invoice kind.
+- Late fees (`/finance/late-fee-rules`): off until a school turns them on. A flat amount, or a
+  percentage of what is overdue (5% by default, at most 25%, optional cap), after a number of
+  grace days (7 by default). A fee due on the 14th with 7 days' grace is late from the 22nd; with
+  instalments only the parts already due count. Each overdue invoice gets one late fee, as its own
+  `late_fee` invoice due at once (the original never changes), booked to `late_fee_income`; the
+  student and guardians are notified. The worker charges hourly, and `POST /finance/late-fees/run`
+  charges now. To waive a fee, void its invoice with a reason: it is never charged again.
 
 ## Budgets and expenses
 

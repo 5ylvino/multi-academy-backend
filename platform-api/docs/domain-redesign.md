@@ -84,8 +84,10 @@ importer updated to map into it.
    alerts. The insights rules adopt the school's threshold in R7.
 5. **R5 Finance** (done): instalment plans applied by the billing run, family and staff-child
    discounts as school rules, balance brought forward as its own invoice kind. Fee schedules are
-   the per-level, per-term fee items from R1. Late fees are deferred: they need a product decision
-   (flat or percentage, grace days, waivers) and a scheduled job, and are not built yet.
+   the per-level, per-term fee items from R1. Late fees (added after R8, on the owner's go-ahead):
+   per school and off by default, flat or a percentage with an optional cap, grace days, charged
+   once per overdue invoice as a separate `late_fee` invoice by the hourly worker, and waived by
+   voiding that invoice.
 6. **R6 Admission numbers, privacy and consent** (done): admission-number pattern per school,
    guardian consent records for the AI tutor (in the app or a paper form, withdrawable with
    erasure), retention settings for tutor conversations and read notifications with an hourly

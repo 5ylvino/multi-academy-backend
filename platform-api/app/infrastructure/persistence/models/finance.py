@@ -157,10 +157,28 @@ class InvoiceRow(Base):
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     void_reason: Mapped[str | None] = mapped_column(String(500))
     instalments: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    late_fee_for: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
     __table_args__ = (
         _student_fk(),
+        ForeignKeyConstraint(
+            ["tenant_id", "late_fee_for"],
+            ["finance_invoices.tenant_id", "finance_invoices.id"],
+            ondelete="RESTRICT",
+            name="fk_finance_invoices_late_fee_for",
+        ),
+        CheckConstraint(
+            "(kind = 'late_fee') = (late_fee_for IS NOT NULL)", name="late_fee_names_invoice"
+        ),
+        # One late fee per invoice, ever: a voided (waived) fee is not charged again.
+        Index(
+            "uq_finance_invoices_late_fee",
+            "tenant_id",
+            "late_fee_for",
+            unique=True,
+            postgresql_where=text("late_fee_for IS NOT NULL"),
+        ),
         ForeignKeyConstraint(
             ["tenant_id", "term_id"],
             ["academic_terms.tenant_id", "academic_terms.id"],
@@ -627,6 +645,33 @@ class InstalmentPlanRow(Base):
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         Index("uq_finance_instalment_plans_name", "tenant_id", text("lower(name)"), unique=True),
+    )
+
+
+class LateFeeRulesRow(Base):
+    """A school's late-fee rules. No row means late fees are off."""
+
+    __tablename__ = "finance_late_fee_rules"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    kind: Mapped[str] = mapped_column(String(16))
+    flat_minor: Mapped[int] = mapped_column(BigInteger)
+    percent_bp: Mapped[int] = mapped_column(Integer)
+    grace_days: Mapped[int] = mapped_column(SmallInteger)
+    cap_minor: Mapped[int | None] = mapped_column(BigInteger)
+    set_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        CheckConstraint("kind IN ('flat', 'percent')", name="kind_known"),
+        CheckConstraint(
+            "flat_minor >= 0 AND percent_bp BETWEEN 1 AND 2500 AND grace_days BETWEEN 0 AND 90 "
+            "AND (cap_minor IS NULL OR cap_minor > 0)",
+            name="rules_range",
+        ),
+        CheckConstraint("NOT enabled OR kind <> 'flat' OR flat_minor > 0", name="flat_has_amount"),
     )
 
 

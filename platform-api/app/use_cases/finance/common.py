@@ -115,9 +115,12 @@ async def post_invoice_issued(
 
 
 def _income(invoice: Invoice) -> Account:
-    """A balance brought forward was earned before cutover: it isn't this year's fee income."""
+    """A balance brought forward was earned before cutover: it isn't this year's fee income.
+    Late fees are income too, but reported apart from tuition."""
     if invoice.kind is InvoiceKind.BALANCE_FORWARD:
         return Account.BALANCES_FORWARD
+    if invoice.kind is InvoiceKind.LATE_FEE:
+        return Account.LATE_FEE_INCOME
     return Account.FEE_INCOME
 
 

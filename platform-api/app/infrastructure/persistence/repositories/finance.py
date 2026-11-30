@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import exists, func, select, text, update
+from sqlalchemy import Date, exists, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +22,7 @@ from app.domain.finance.billing import (
     ScholarshipKind,
 )
 from app.domain.finance.catalog import BankAccount, FeeItem, FinanceSettings
+from app.domain.finance.late_fees import CHARGEABLE, LateFeeKind, LateFeeRules
 from app.domain.finance.ledger import Account, JournalEntry, StudentBalance
 from app.domain.finance.payments import (
     Allocation,
@@ -53,6 +54,7 @@ from app.infrastructure.persistence.models.finance import (
     InvoiceRow,
     JournalEntryRow,
     JournalLineRow,
+    LateFeeRulesRow,
     PaymentProofRow,
     PaymentRow,
     RefundRow,
@@ -153,6 +155,7 @@ def _invoice(r: InvoiceRow) -> Invoice:
             )
             for x in r.instalments
         ],
+        late_fee_for=r.late_fee_for,
         version=r.version,
     )
 
@@ -481,6 +484,7 @@ class SqlFinanceRepository:
                     {"due_on": x.due_on.isoformat(), "amount_minor": x.amount.amount_minor}
                     for x in i.instalments
                 ],
+                "late_fee_for": i.late_fee_for,
                 "version": 1,
             }
             for i in invoices
@@ -492,6 +496,10 @@ class SqlFinanceRepository:
             if "uq_finance_invoices_student_term" in str(exc.orig):
                 raise Conflict(
                     "A student already has an invoice for this term.", code="already_billed"
+                ) from exc
+            if "uq_finance_invoices_late_fee" in str(exc.orig):
+                raise Conflict(
+                    "This invoice already has a late fee.", code="late_fee_already_charged"
                 ) from exc
             raise
         for invoice in invoices:
@@ -1065,3 +1073,71 @@ class SqlFinanceRepository:
         }
         stmt = pg_insert(DiscountRulesRow).values(tenant_id=self._tid, **values)
         await self._s.execute(stmt.on_conflict_do_update(index_elements=["tenant_id"], set_=values))
+
+    # ---- late fees -----------------------------------------------------------------------
+
+    async def late_fee_rules(self) -> LateFeeRules:
+        row = await self._s.get(LateFeeRulesRow, self._tid)
+        if row is None:
+            return LateFeeRules()
+        return LateFeeRules(
+            enabled=row.enabled,
+            kind=LateFeeKind(row.kind),
+            flat_minor=row.flat_minor,
+            percent_bp=row.percent_bp,
+            grace_days=row.grace_days,
+            cap_minor=row.cap_minor,
+            set_by=row.set_by,
+        )
+
+    async def save_late_fee_rules(self, rules: LateFeeRules, now: datetime) -> None:
+        values = {
+            "enabled": rules.enabled,
+            "kind": rules.kind.value,
+            "flat_minor": rules.flat_minor,
+            "percent_bp": rules.percent_bp,
+            "grace_days": rules.grace_days,
+            "cap_minor": rules.cap_minor,
+            "set_by": rules.set_by,
+            "updated_at": now,
+        }
+        stmt = pg_insert(LateFeeRulesRow).values(tenant_id=self._tid, **values)
+        await self._s.execute(stmt.on_conflict_do_update(index_elements=["tenant_id"], set_=values))
+
+    async def late_fee_candidates(
+        self, overdue_since: date, *, after: UUID | None, limit: int
+    ) -> list[UUID]:
+        """Open invoices that can take a late fee, have none yet, and had something due on or
+        before ``overdue_since`` (the first instalment, or the due date)."""
+        fee = InvoiceRow.__table__.alias("fee")
+        first_due = func.coalesce(
+            InvoiceRow.instalments[0]["due_on"].astext.cast(Date), InvoiceRow.due_on
+        )
+        rows = await self._s.scalars(
+            select(InvoiceRow.id)
+            .where(
+                InvoiceRow.tenant_id == self._tid,
+                InvoiceRow.status.in_(
+                    [InvoiceStatus.ISSUED.value, InvoiceStatus.PARTIALLY_PAID.value]
+                ),
+                InvoiceRow.kind.in_([k.value for k in CHARGEABLE]),
+                first_due <= overdue_since,
+                ~exists().where(
+                    fee.c.tenant_id == InvoiceRow.tenant_id, fee.c.late_fee_for == InvoiceRow.id
+                ),
+            )
+            .where(InvoiceRow.id > after if after is not None else text("true"))
+            .order_by(InvoiceRow.id)
+            .limit(limit)
+        )
+        return list(rows)
+
+    async def schools_with_late_fees(self) -> list[UUID]:
+        if not self._scope.platform:
+            raise RuntimeError("Listing schools needs the platform scope.")
+        rows = await self._s.scalars(
+            select(LateFeeRulesRow.tenant_id)
+            .where(LateFeeRulesRow.enabled.is_(True))
+            .order_by(LateFeeRulesRow.tenant_id)
+        )
+        return list(rows)

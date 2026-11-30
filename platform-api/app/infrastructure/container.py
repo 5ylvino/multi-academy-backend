@@ -64,6 +64,7 @@ from app.use_cases.documents.service import Documents
 from app.use_cases.external_exams.service import ExternalExams
 from app.use_cases.finance.billing import Billing
 from app.use_cases.finance.catalog import FinanceCatalog
+from app.use_cases.finance.late_fees import LateFees
 from app.use_cases.finance.online import OnlinePayments
 from app.use_cases.finance.payments import Payments
 from app.use_cases.finance.plans import FeePlans
@@ -195,6 +196,7 @@ class UseCases:
     subject_choices: SubjectChoices
     conduct: Conduct
     fee_plans: FeePlans
+    late_fees: LateFees
     admission_numbers: AdmissionNumbers
     privacy_consents: PrivacyConsents
     retention: Retention
@@ -606,6 +608,7 @@ def build_container(
         subject_choices=SubjectChoices(uow_factory=uow, clock=clock),
         conduct=Conduct(uow_factory=uow, clock=clock),
         fee_plans=FeePlans(uow_factory=uow, clock=clock),
+        late_fees=LateFees(uow_factory=uow, clock=clock, school_time=school_time),
         admission_numbers=AdmissionNumbers(uow_factory=uow, clock=clock),
         privacy_consents=PrivacyConsents(uow_factory=uow, clock=clock),
         retention=Retention(uow_factory=uow, clock=clock),

@@ -145,7 +145,7 @@ class InstalmentModel(ApiModel):
 class InvoiceResponse(ApiModel):
     id: UUID
     number: str
-    kind: str
+    kind: str = Field(description="term, adhoc, balance_forward or late_fee.")
     status: str
     student_id: UUID
     class_id: UUID | None
@@ -164,6 +164,9 @@ class InvoiceResponse(ApiModel):
     void_reason: str | None
     instalments: list[InstalmentModel] = Field(
         description="The payment schedule; empty when everything is due on due_on."
+    )
+    late_fee_for: UUID | None = Field(
+        default=None, description="For a late fee: the overdue invoice it was charged on."
     )
 
 
@@ -341,6 +344,34 @@ class DiscountRulesModel(ApiModel):
     second_child_bp: int = Field(ge=0, le=5_000, description="Off the second child's term fees.")
     third_child_bp: int = Field(ge=0, le=5_000, description="Off the third and later children's.")
     staff_child_bp: int = Field(ge=0, le=5_000, description="Off a staff member's child's.")
+
+
+class LateFeeRulesResponse(ApiModel):
+    enabled: bool = Field(description="Late fees are off until a school turns them on.")
+    kind: Literal["flat", "percent"]
+    flat_minor: int = Field(description="The fee for kind flat, in minor units.")
+    percent_bp: int = Field(description="For kind percent: basis points of the overdue amount.")
+    grace_days: int = Field(description="Days after the due date before a fee is charged.")
+    cap_minor: int | None = Field(description="Most a percentage fee may come to; null: no cap.")
+    currency: str
+    summary: str = Field(description="The rules in one sentence, for showing to staff.")
+
+
+class LateFeeRulesRequest(ApiModel):
+    enabled: bool | None = None
+    kind: Literal["flat", "percent"] | None = None
+    flat_minor: int | None = Field(default=None, ge=0, le=10**12)
+    percent_bp: int | None = Field(default=None, ge=1, le=2_500)
+    grace_days: int | None = Field(default=None, ge=0, le=90)
+    cap_minor: int | None = Field(
+        default=None, ge=1, le=10**12, description="Set a cap; see clear_cap to remove it."
+    )
+    clear_cap: bool = False
+
+
+class LateFeeRunResponse(ApiModel):
+    charged: int = Field(description="How many late fees were charged.")
+    total: MoneyModel
 
 
 class DiscountRulesRequest(ApiModel):

@@ -22,6 +22,7 @@ class Account(StrEnum):
     RECEIVABLE = "receivable"  # asset: what students owe (per student)
     STUDENT_CREDIT = "student_credit"  # liability: money held for a student (per student)
     FEE_INCOME = "fee_income"  # income
+    LATE_FEE_INCOME = "late_fee_income"  # income: late fees, kept apart from tuition
     DISCOUNTS = "discounts"  # contra-income: scholarships
     CASH = "cash"  # asset
     BANK = "bank"  # asset: transfers, POS and cheques
