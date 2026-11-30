@@ -23,6 +23,7 @@ from app.use_cases.migration.source import (
     OldAttendance,
     OldBalance,
     OldClass,
+    OldFeeAdjustment,
     OldLink,
     OldReportCard,
     OldSession,
@@ -47,6 +48,8 @@ _TABLES = (
     "financial_invoices",
     "financial_payments",
     "financial_advance_credits",
+    "financial_scholarships",
+    "financial_refunds",
 )
 # Older schools have per-subject rows only; group them the way the old system's own
 # migration to generated results did (the term's session stands in for the missing one).
@@ -82,6 +85,10 @@ WHERE status IN ('unpaid', 'partial')
 """
 _CREDITS = """
 SELECT student_id, SUM(amount) AS credit FROM financial_advance_credits GROUP BY student_id
+"""
+_REFUNDS = """
+SELECT student_id, SUM(amount) AS amount, COUNT(*) AS n FROM financial_refunds
+WHERE status = 'completed' GROUP BY student_id ORDER BY student_id
 """
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 
@@ -345,6 +352,38 @@ class PostgresLegacySource:
             )
             for who in sorted(set(owed) | set(credit))
         ]
+
+    async def fee_adjustments(self) -> list[OldFeeAdjustment]:
+        out: list[OldFeeAdjustment] = []
+        for r in await self._select(
+            "financial_scholarships",
+            ("student_id", "title", "amount", "percent", "status"),
+            {"archived_at": "timestamp"},
+        ):
+            if str(r["status"]).lower() != "active" or r["archived_at"] is not None:
+                continue
+            out.append(
+                OldFeeAdjustment(
+                    student_id=str(r["student_id"]),
+                    kind="scholarship",
+                    title=str(r["title"]),
+                    amount=None if r["amount"] is None else Decimal(r["amount"]),
+                    percent=None if r["percent"] is None else Decimal(r["percent"]),
+                )
+            )
+        if self._has("financial_refunds"):
+            for r in await self._conn.fetch(_REFUNDS):
+                out.append(
+                    OldFeeAdjustment(
+                        student_id=str(r["student_id"]),
+                        kind="refund",
+                        title="Refunds",
+                        amount=Decimal(r["amount"] or 0),
+                        percent=None,
+                        count=int(r["n"]),
+                    )
+                )
+        return out
 
     async def attendance(self, batch: int) -> AsyncIterator[list[OldAttendance]]:
         if not self._has("attendance_students"):

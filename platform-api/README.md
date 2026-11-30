@@ -776,7 +776,10 @@ MASMS_LEGACY_DSN=... uv run python -m app.presentation.cli legacy-import --schoo
   (released here as they were, marked `imported`, counting towards cumulative results and
   promotion) and each student's fee balance (one "brought forward" invoice for what they owed,
   or credit for money held, both against the `opening_balances` ledger account so they never
-  count as this year's income or cash; voiding or reversing one goes back the same way). People already here are
+  count as this year's income or cash; voiding or reversing one goes back the same way).
+  Balances match the old system's own debtors list: it kept scholarships and refunds beside
+  invoices without netting them, so the report lists each active scholarship (to set up again
+  here) and each student's completed refunds (to check) instead. People already here are
   matched by email. Old passwords keep working; anyone without one is left pending for an invite.
   Archived people come over disabled.
 - Without `--commit` everything is checked and the JSON report printed, then rolled back. The

@@ -48,7 +48,12 @@ clinic and messages. Anything the import can't map is listed with the reason ins
    - `report_cards` notes: **approve or finish every term's results in the old system** before
      cutover, or plan to finish that term here;
    - `fee_balances` note: the totals brought forward. The bursar checks them against the old
-     system's debtors list. Agree any differences now.
+     system's debtors list. Agree any differences now;
+   - `fee_balances` scholarship notes: the old system never applied scholarships to invoices, so
+     each active one is listed. The bursar sets them up here (Finance, Scholarships) before the
+     first term's billing run so the new bills apply them;
+   - `fee_balances` refund notes: completed refunds per student. The old system didn't net them
+     into balances either; the bursar confirms each listed student's brought-forward figure.
 6. Commit the rehearsal on staging (`--commit`) and have the head, a class teacher, the bursar, a
    parent and a student sign in and check their screens.
 

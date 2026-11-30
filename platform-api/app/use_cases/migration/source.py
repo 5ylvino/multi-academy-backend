@@ -116,6 +116,22 @@ class OldBalance:
     payments_unlinked: bool  # the old database can't tie payments to invoices
 
 
+@dataclass(frozen=True, slots=True)
+class OldFeeAdjustment:
+    """A scholarship or refunds the old system kept beside a student's invoices.
+
+    The old system never netted either into invoice status or its debtors list, so they are
+    not in :class:`OldBalance`; the importer lists them for the bursar to act on.
+    """
+
+    student_id: str
+    kind: str  # "scholarship" (one active award) or "refund" (all completed refunds)
+    title: str
+    amount: Decimal | None
+    percent: Decimal | None
+    count: int = 1
+
+
 class LegacySource(Protocol):
     """One old school database, read in a single consistent snapshot."""
 
@@ -140,6 +156,10 @@ class LegacySource(Protocol):
     async def report_cards(self) -> list[OldReportCard]: ...
 
     async def balances(self) -> list[OldBalance]: ...
+
+    async def fee_adjustments(self) -> list[OldFeeAdjustment]:
+        """Active scholarships, and completed refunds summed per student."""
+        ...
 
     def attendance(self, batch: int) -> AsyncIterator[list[OldAttendance]]:
         """Student attendance in batches, oldest first."""

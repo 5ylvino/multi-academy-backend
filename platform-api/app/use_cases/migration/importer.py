@@ -902,6 +902,39 @@ class LegacyImporter:
                 f"{Money(credit_total, currency)} held as credit. Reconcile with the old "
                 "system's debtors list before cutover."
             )
+        await self._adjustments(uow, source, st, rep, currency)
+
+    async def _adjustments(
+        self, uow: UnitOfWork, source: LegacySource, st: _State, rep: KindReport, currency: str
+    ) -> None:
+        """Scholarships and refunds the old system kept beside invoices. It never netted them
+        into balances, so neither does the import (the brought-forward figure matches the old
+        debtors list); each is listed for the bursar: a scholarship to set up again here so
+        next term's bills apply it, refunds to check against the balance."""
+        for adj in await source.fee_adjustments():
+            student_id = st.users.get(adj.student_id)
+            student = await uow.users.get(student_id) if student_id else None
+            if student is None:
+                continue  # the student's own rejection is already in the report
+            who = student.email.value if student.email else student.full_name
+            if adj.kind == "scholarship":
+                if adj.percent is not None:
+                    size = f"{adj.percent.normalize():f}%"
+                elif adj.amount is not None:
+                    size = str(Money(_minor(adj.amount, currency), currency))
+                else:
+                    size = "no amount recorded"
+                rep.note(
+                    f"{who}: scholarship {adj.title!r} ({size}) was active in the old system; "
+                    "set it up here so next term's bills apply it"
+                )
+            else:
+                total = Money(_minor(adj.amount or Decimal(0), currency), currency)
+                plural = "refund" if adj.count == 1 else "refunds"
+                rep.note(
+                    f"{who}: {total} paid back in {adj.count} {plural} in the old system, which "
+                    "never netted refunds into balances; check this balance"
+                )
 
 
 def _minor(amount: Decimal, currency: str) -> int:

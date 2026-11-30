@@ -198,10 +198,12 @@ async def old_school(owner_dsn: str) -> AsyncIterator[str]:
         await conn.close()
 
 
-async def _run(container: Container, dsn: str, *, commit: bool) -> ImportReport:
+async def _run(
+    container: Container, dsn: str, *, commit: bool, slug: str = "legacy"
+) -> ImportReport:
     async with PostgresLegacySource.open(dsn) as source:
         return await container.use_cases.legacy_importer.run(
-            school_slug="legacy", source=source, commit=commit
+            school_slug=slug, source=source, commit=commit
         )
 
 
@@ -447,6 +449,272 @@ async def test_older_databases_without_later_columns(owner_dsn: str) -> None:
     finally:
         await conn.execute("DROP SCHEMA IF EXISTS legacy_v1 CASCADE")
         await conn.close()
+
+
+# The first layout a school database ever had (the old system's InitTenant migration): people
+# only, no academic or fee tables at all.
+INIT_TENANT_SCHEMA = """
+CREATE TABLE users (
+  id varchar(64) PRIMARY KEY, email varchar(255) NOT NULL UNIQUE, name varchar(255) NOT NULL,
+  phone varchar(32) NULL, major varchar(128) NULL, password_hash varchar(255) NOT NULL,
+  roles TEXT NOT NULL, permissions TEXT NOT NULL, capabilities TEXT NOT NULL,
+  is_active boolean NOT NULL DEFAULT true,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+# The tables the importer reads exactly as the old system's Phase 1 migration created them,
+# before any later migration: per-subject results only, payments not linked to invoices, no
+# advance credits, no archive, gender, school level or admission number columns.
+PHASE_1_SCHEMA = """
+CREATE TABLE users (
+  id varchar(64) PRIMARY KEY, email varchar(255) NOT NULL UNIQUE, name varchar(255) NOT NULL,
+  phone varchar(32) NULL, major varchar(128) NULL, password_hash varchar(255) NOT NULL,
+  roles TEXT NOT NULL, permissions TEXT NOT NULL, capabilities TEXT NOT NULL,
+  passport_photo_url text NULL, is_active boolean NOT NULL DEFAULT true,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_sessions (
+  id varchar(64) PRIMARY KEY, name varchar(128) NOT NULL, start_date varchar(32) NULL,
+  end_date varchar(32) NULL, is_current boolean NOT NULL DEFAULT false,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_terms (
+  id varchar(64) PRIMARY KEY, session_id varchar(64) NOT NULL, name varchar(64) NOT NULL,
+  code varchar(32) NOT NULL, start_date varchar(32) NULL, end_date varchar(32) NULL,
+  is_current boolean NOT NULL DEFAULT false,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_classes (
+  id varchar(64) PRIMARY KEY, name varchar(255) NOT NULL, code varchar(64) NOT NULL,
+  school_level varchar(32) NOT NULL, class_teacher_id varchar(64) NULL, capacity int NULL,
+  is_active boolean NOT NULL DEFAULT true,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_subjects (
+  id varchar(64) PRIMARY KEY, name varchar(255) NOT NULL, code varchar(64) NOT NULL,
+  school_level varchar(32) NOT NULL, description text NULL, class_ids TEXT NULL,
+  is_active boolean NOT NULL DEFAULT true,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_results (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NULL, class_id varchar(64) NOT NULL,
+  subject_id varchar(64) NOT NULL, term_id varchar(64) NOT NULL, ca_score decimal(10,2) NULL,
+  exam_score decimal(10,2) NULL, total_score decimal(10,2) NULL, grade varchar(8) NULL,
+  status varchar(32) NOT NULL DEFAULT 'draft',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE academic_class_teacher_links (
+  id varchar(64) PRIMARY KEY, class_id varchar(64) NOT NULL, teacher_id varchar(64) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (class_id, teacher_id)
+);
+CREATE TABLE academic_subject_teacher_links (
+  id varchar(64) PRIMARY KEY, subject_id varchar(64) NOT NULL, teacher_id varchar(64) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (subject_id, teacher_id)
+);
+CREATE TABLE parent_student_links (
+  id varchar(64) PRIMARY KEY, parent_id varchar(64) NOT NULL, student_id varchar(64) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (parent_id, student_id)
+);
+CREATE TABLE student_class_enrollments (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL, class_id varchar(64) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (student_id, class_id)
+);
+CREATE TABLE attendance_students (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL, class_id varchar(64) NULL,
+  date varchar(32) NOT NULL, status varchar(32) NOT NULL, notes text NULL,
+  marked_by varchar(64) NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE financial_payments (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL,
+  amount decimal(15,2) NOT NULL DEFAULT 0, method varchar(32) NOT NULL,
+  reference varchar(255) NULL, date varchar(32) NOT NULL,
+  status varchar(32) NOT NULL DEFAULT 'completed',
+  biometric_verified boolean NOT NULL DEFAULT false, biometric_assertion_id varchar(128) NULL,
+  recorded_by varchar(64) NULL, installment_id varchar(64) NULL, provider_id varchar(64) NULL,
+  provider_reference varchar(255) NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE financial_invoices (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL,
+  fee_structure_id varchar(64) NULL, title varchar(255) NOT NULL,
+  amount decimal(15,2) NOT NULL DEFAULT 0, term varchar(32) NOT NULL,
+  session_label varchar(64) NULL, status varchar(32) NOT NULL DEFAULT 'unpaid',
+  payment_plan_type varchar(32) NOT NULL DEFAULT 'full', due_date varchar(32) NULL,
+  notes text NULL, created_by varchar(64) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE financial_scholarships (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL, title varchar(255) NOT NULL,
+  amount decimal(15,2) NULL, percent decimal(7,2) NULL, term varchar(32) NOT NULL,
+  session_label varchar(64) NULL, status varchar(32) NOT NULL DEFAULT 'active',
+  notes text NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE financial_refunds (
+  id varchar(64) PRIMARY KEY, payment_id varchar(64) NULL, student_id varchar(64) NOT NULL,
+  amount decimal(15,2) NOT NULL DEFAULT 0, reason text NULL, method varchar(32) NOT NULL,
+  status varchar(32) NOT NULL DEFAULT 'completed', processed_by varchar(64) NULL,
+  date varchar(32) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+PHASE_1_DATA = """
+INSERT INTO users (id, email, name, password_hash, roles, permissions, capabilities, created_at)
+VALUES
+  ('d', 'h@first.ng', 'Head', '{LEGACY}', '["owner"]', '[]', '[]', '2023-01-01'),
+  ('t', 't@first.ng', 'Teacher One', '{LEGACY}', '["teacher"]', '[]', '[]', '2023-01-02'),
+  ('s1', 's1@first.ng', 'Chidi Okafor', '{LEGACY}', '["student"]', '[]', '[]', '2023-01-03'),
+  ('s2', 's2@first.ng', 'Bisi Ade', '{LEGACY}', '["student"]', '[]', '[]', '2023-01-04');
+INSERT INTO academic_sessions (id, name, start_date, end_date, is_current) VALUES
+  ('ss', '2025/2026', '2025-09-01', '2026-07-31', true);
+INSERT INTO academic_terms (id, session_id, name, code, start_date, end_date, is_current) VALUES
+  ('t1', 'ss', 'First Term', 'first', '2025-09-08', '2025-12-12', true);
+INSERT INTO academic_classes (id, name, code, school_level, class_teacher_id) VALUES
+  ('c1', 'Primary 1', 'P1', 'primary', 't');
+INSERT INTO academic_subjects (id, name, code, school_level, class_ids) VALUES
+  ('m', 'Mathematics', 'MTH', 'primary', '["c1"]'),
+  ('e', 'English', 'ENG', 'primary', '["c1"]');
+INSERT INTO academic_subject_teacher_links (id, subject_id, teacher_id) VALUES ('l', 'm', 't');
+INSERT INTO student_class_enrollments (id, student_id, class_id) VALUES
+  ('e1', 's1', 'c1'), ('e2', 's2', 'c1');
+INSERT INTO attendance_students (id, student_id, class_id, date, status) VALUES
+  ('a1', 's1', 'c1', '2025-10-01', 'present');
+INSERT INTO academic_results
+  (id, student_id, class_id, subject_id, term_id, ca_score, exam_score, total_score, grade,
+   status) VALUES
+  ('r1', 's1', 'c1', 'm', 't1', 30, 50, 80, 'A', 'approved'),
+  ('r2', 's1', 'c1', 'e', 't1', 25, 35, 60, 'C', 'approved'),
+  ('r3', 's2', 'c1', 'm', 't1', 20, 30, 50, 'D', 'approved'),
+  ('r4', 's2', 'c1', 'e', 't1', 20, 20, 40, 'E', 'approved');
+INSERT INTO financial_invoices (id, student_id, title, amount, term, status) VALUES
+  ('i1', 's1', 'School fees', 20000, 'first', 'partial'),
+  ('i2', 's1', 'Books', 5000, 'first', 'unpaid'),
+  ('i3', 's2', 'School fees', 20000, 'first', 'paid'),
+  ('i4', 's2', 'Trip', 3000, 'first', 'cancelled');
+INSERT INTO financial_payments (id, student_id, amount, method, date) VALUES
+  ('p1', 's1', 8000, 'cash', '2025-09-10'), ('p2', 's2', 20000, 'transfer', '2025-09-10');
+INSERT INTO financial_scholarships (id, student_id, title, percent, term, status) VALUES
+  ('sc1', 's1', 'Sibling discount', 10, 'first', 'active'),
+  ('sc2', 's2', 'Sports award', 50, 'first', 'ended');
+INSERT INTO financial_refunds (id, payment_id, student_id, amount, method, date, status) VALUES
+  ('rf1', 'p2', 's2', 2500, 'transfer', '2025-09-20', 'completed'),
+  ('rf2', 'p2', 's2', 1000, 'transfer', '2025-09-21', 'pending');
+""".replace("{LEGACY}", LEGACY)
+
+
+@pytest.fixture
+async def oldest_layouts(owner_dsn: str) -> AsyncIterator[tuple[str, str]]:
+    """DSNs over a school database as InitTenant left it and as Phase 1 left it."""
+    conn = await asyncpg.connect(owner_dsn)
+    try:
+        await conn.execute(
+            "DROP SCHEMA IF EXISTS legacy_init CASCADE; CREATE SCHEMA legacy_init;"
+            "DROP SCHEMA IF EXISTS legacy_p1 CASCADE; CREATE SCHEMA legacy_p1"
+        )
+        await conn.execute("SET search_path = legacy_init")
+        await conn.execute(INIT_TENANT_SCHEMA)
+        await conn.execute(
+            "INSERT INTO users (id, email, name, password_hash, roles, permissions, capabilities)"
+            " VALUES ('s', 'kid@init.ng', 'Early Kid', $1, '[\"student\"]', '[]', '[]')",
+            LEGACY,
+        )
+        await conn.execute("SET search_path = legacy_p1")
+        await conn.execute(PHASE_1_SCHEMA)
+        await conn.execute(PHASE_1_DATA)
+        yield (
+            f"{owner_dsn}?search_path=legacy_init",
+            f"{owner_dsn}?search_path=legacy_p1",
+        )
+    finally:
+        await conn.execute(
+            "DROP SCHEMA IF EXISTS legacy_init CASCADE; DROP SCHEMA IF EXISTS legacy_p1 CASCADE"
+        )
+        await conn.close()
+
+
+async def test_a_database_with_people_only_comes_over(
+    client: httpx.AsyncClient,
+    container: Container,
+    mailbox: Mailbox,
+    oldest_layouts: tuple[str, str],
+) -> None:
+    init_dsn, _ = oldest_layouts
+    await register_and_verify(client, container, mailbox, slug="earliest", email="h@init.ng")
+
+    report = await _run(container, init_dsn, commit=True, slug="earliest")
+    assert report.committed
+    assert report.source_counts == {"users": 1}
+    k = report.kinds
+    assert (k["users"].read, k["users"].imported) == (1, 1)
+    for kind in ("report_cards", "fee_balances", "attendance", "classes", "terms"):
+        assert (k[kind].read, k[kind].imported, k[kind].rejected_count) == (0, 0, 0), kind
+    signed = await client.post(
+        SIGN_IN, json={"school": "earliest", "email": "kid@init.ng", "password": "Secret#123"}
+    )
+    assert signed.status_code == 200, signed.text
+
+
+async def test_a_phase_1_database_comes_over_whole(
+    client: httpx.AsyncClient,
+    container: Container,
+    mailbox: Mailbox,
+    oldest_layouts: tuple[str, str],
+    owner_dsn: str,
+) -> None:
+    _, p1_dsn = oldest_layouts
+    d = await register_and_verify(client, container, mailbox, slug="first", email="h@first.ng")
+    h = bearer(d)
+
+    dry = await _run(container, p1_dsn, commit=False, slug="first")
+    assert not dry.committed
+    assert dry.source_counts["financial_scholarships"] == 2
+    assert dry.source_counts["financial_refunds"] == 2
+
+    report = await _run(container, p1_dsn, commit=True, slug="first")
+    k = report.kinds
+    assert (k["users"].imported, k["users"].matched) == (3, 1), k["users"].rejected
+    assert (k["terms"].imported, k["classes"].imported, k["subjects"].imported) == (1, 1, 2)
+    assert (k["enrolments"].imported, k["attendance"].imported) == (2, 1)
+    cards = k["report_cards"]
+    assert (cards.read, cards.imported, cards.rejected_count) == (2, 2, 0), cards.rejected
+    fees = k["fee_balances"]
+    # Bisi's invoice is paid and her trip cancelled, so only Chidi has a balance; his payment
+    # can't be tied to an invoice in this layout, so both open invoices count in full.
+    assert (fees.read, fees.imported, fees.rejected_count) == (1, 1, 0), fees.rejected
+    assert any("s1@first.ng: part-paid invoices counted in full" in n for n in fees.notes)
+    assert any("NGN 25,000.00 owed" in n for n in fees.notes), fees.notes
+    # Scholarships and refunds lived beside invoices there; they are listed, not netted.
+    assert any("s1@first.ng: scholarship 'Sibling discount' (10%)" in n for n in fees.notes), (
+        fees.notes
+    )
+    assert not any("Sports award" in n for n in fees.notes)
+    assert any("s2@first.ng: NGN 2,500.00 paid back in 1 refund" in n for n in fees.notes), (
+        fees.notes
+    )
+
+    s1 = await _user_id(owner_dsn, "s1@first.ng")
+    (summary,) = (
+        await client.get(f"/api/v1/assessment/students/{s1}/report-cards", headers=h)
+    ).json()
+    assert (summary["average"], summary["position"], summary["out_of"]) == ("70.00", 1, 2)
+    statement = (await client.get(f"/api/v1/finance/students/{s1}/statement", headers=h)).json()
+    assert statement["net_due"]["amount_minor"] == 2_500_000
+    trial = (await client.get("/api/v1/finance/ledger/trial-balance", headers=h)).json()
+    assert trial["balanced"] is True
+
+    again = await _run(container, p1_dsn, commit=True, slug="first")
+    assert all(x.imported == 0 for x in again.kinds.values()), {
+        n: x.imported for n, x in again.kinds.items()
+    }
 
 
 def test_connection_strings_are_never_shown_with_a_password() -> None:
