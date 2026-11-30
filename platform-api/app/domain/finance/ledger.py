@@ -33,6 +33,9 @@ class Account(StrEnum):
     PENSION_PAYABLE = "pension_payable"  # liability: both pension shares, owed to the PFAs
     NHF_PAYABLE = "nhf_payable"  # liability: housing fund contributions
     OTHER_DEDUCTIONS_PAYABLE = "other_deductions_payable"  # liability: loans, cooperative, etc.
+    # equity: balances brought forward from the old system at cutover (owed and held money
+    # that came from earlier years, so it isn't this year's income or cash)
+    OPENING_BALANCES = "opening_balances"
 
 
 PER_STUDENT = frozenset({Account.RECEIVABLE, Account.STUDENT_CREDIT})
@@ -43,6 +46,8 @@ def money_account(method: PaymentMethod) -> Account:
         return Account.CASH
     if method is PaymentMethod.ONLINE:
         return Account.GATEWAY_CLEARING
+    if method is PaymentMethod.OPENING_BALANCE:
+        return Account.OPENING_BALANCES
     return Account.BANK
 
 

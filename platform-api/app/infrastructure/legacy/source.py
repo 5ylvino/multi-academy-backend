@@ -14,14 +14,17 @@ from __future__ import annotations
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from typing import Any, Self
 
 import asyncpg
 
 from app.use_cases.migration.source import (
     OldAttendance,
+    OldBalance,
     OldClass,
     OldLink,
+    OldReportCard,
     OldSession,
     OldSubject,
     OldTerm,
@@ -39,7 +42,47 @@ _TABLES = (
     "parent_student_links",
     "student_class_enrollments",
     "attendance_students",
+    "academic_generated_results",
+    "academic_results",
+    "financial_invoices",
+    "financial_payments",
+    "financial_advance_credits",
 )
+# Older schools have per-subject rows only; group them the way the old system's own
+# migration to generated results did (the term's session stands in for the missing one).
+_GROUPED_RESULTS = """
+SELECT 'grouped:' || ar.student_id || ':' || ar.class_id || ':' || ar.term_id AS id,
+       ar.term_id, ar.class_id, ar.student_id,
+       json_agg(json_build_object(
+         'subjectId', ar.subject_id, 'subject', sub.name, 'caScore', ar.ca_score,
+         'examScore', ar.exam_score, 'totalScore', ar.total_score, 'grade_title', ar.grade
+       ) ORDER BY sub.name)::text AS student_subject_records,
+       CASE WHEN bool_and(ar.status = 'approved') THEN 'approved' ELSE 'pending' END
+         AS release_status,
+       NULL::timestamp AS approved_at, MAX(ar.updated_at) AS generated_at,
+       0 AS no_of_times_school_opened, 0 AS no_of_times_present, 0 AS no_of_times_absent
+FROM academic_results ar
+LEFT JOIN academic_subjects sub ON sub.id = ar.subject_id
+WHERE ar.student_id IS NOT NULL
+GROUP BY ar.student_id, ar.class_id, ar.term_id
+ORDER BY MIN(ar.created_at), 1
+"""
+_OPEN_INVOICES = """
+SELECT i.student_id, i.status, i.amount, COALESCE(p.paid, 0) AS paid
+FROM financial_invoices i
+LEFT JOIN (
+  SELECT invoice_id, SUM(amount) AS paid FROM financial_payments
+  WHERE status = 'completed' AND invoice_id IS NOT NULL GROUP BY invoice_id
+) p ON p.invoice_id = i.id
+WHERE i.status IN ('unpaid', 'partial')
+"""
+_OPEN_INVOICES_UNLINKED = """
+SELECT student_id, status, amount, 0 AS paid FROM financial_invoices
+WHERE status IN ('unpaid', 'partial')
+"""
+_CREDITS = """
+SELECT student_id, SUM(amount) AS credit FROM financial_advance_credits GROUP BY student_id
+"""
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 
@@ -235,6 +278,73 @@ class PostgresLegacySource:
 
     async def enrolments(self) -> list[OldLink]:
         return await self._links("student_class_enrollments", "student_id", "class_id")
+
+    async def report_cards(self) -> list[OldReportCard]:
+        if self._has("academic_generated_results"):
+            rows = await self._select(
+                "academic_generated_results",
+                (
+                    "id",
+                    "term_id",
+                    "class_id",
+                    "student_id",
+                    "student_subject_records",
+                    "release_status",
+                    "approved_at",
+                    "generated_at",
+                    "no_of_times_school_opened",
+                    "no_of_times_present",
+                    "no_of_times_absent",
+                ),
+            )
+        elif self._has("academic_results"):
+            rows = list(await self._conn.fetch(_GROUPED_RESULTS))
+        else:
+            return []
+        return [
+            OldReportCard(
+                id=str(r["id"]),
+                term_id=str(r["term_id"]),
+                class_id=str(r["class_id"]),
+                student_id=str(r["student_id"]),
+                subjects=r["student_subject_records"],
+                approved=str(r["release_status"]).lower() == "approved",
+                approved_at=r["approved_at"],
+                generated_at=r["generated_at"],
+                days_open=int(r["no_of_times_school_opened"] or 0),
+                days_present=int(r["no_of_times_present"] or 0),
+                days_absent=int(r["no_of_times_absent"] or 0),
+            )
+            for r in rows
+        ]
+
+    async def balances(self) -> list[OldBalance]:
+        owed: dict[str, Decimal] = {}
+        count: dict[str, int] = {}
+        unlinked: set[str] = set()
+        if self._has("financial_invoices"):
+            linked = "invoice_id" in self._columns.get("financial_payments", set())
+            for r in await self._conn.fetch(_OPEN_INVOICES if linked else _OPEN_INVOICES_UNLINKED):
+                who = str(r["student_id"])
+                left = max(Decimal(r["amount"] or 0) - Decimal(r["paid"] or 0), Decimal(0))
+                owed[who] = owed.get(who, Decimal(0)) + left
+                count[who] = count.get(who, 0) + 1
+                if not linked and str(r["status"]) == "partial":
+                    unlinked.add(who)
+        credit: dict[str, Decimal] = {}
+        if self._has("financial_advance_credits"):
+            for r in await self._conn.fetch(_CREDITS):
+                credit[str(r["student_id"])] = Decimal(r["credit"] or 0)
+        return [
+            OldBalance(
+                student_id=who,
+                owed=owed.get(who, Decimal(0)),
+                credit=credit.get(who, Decimal(0)),
+                open_invoices=count.get(who, 0),
+                payments_unlinked=who in unlinked,
+            )
+            for who in sorted(set(owed) | set(credit))
+        ]
 
     async def attendance(self, batch: int) -> AsyncIterator[list[OldAttendance]]:
         if not self._has("attendance_students"):

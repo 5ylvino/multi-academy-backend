@@ -108,6 +108,7 @@ class Scholarship(Entity):
 class InvoiceKind(StrEnum):
     TERM = "term"  # from a billing run; at most one live term invoice per student and term
     ADHOC = "adhoc"  # optional items, one-off charges
+    OPENING = "opening"  # what a student owed in the old system at cutover
 
 
 class InvoiceStatus(StrEnum):

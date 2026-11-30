@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from uuid import UUID
 
-from app.domain.finance.billing import Invoice
+from app.domain.finance.billing import Invoice, InvoiceKind
 from app.domain.finance.catalog import FinanceSettings
 from app.domain.finance.ledger import (
     Account,
@@ -106,12 +106,17 @@ async def post_invoice_issued(
             lines=[
                 JournalLine(Account.RECEIVABLE, invoice.total, invoice.student_id),
                 JournalLine(Account.DISCOUNTS, invoice.discount_total),
-                JournalLine(Account.FEE_INCOME, -invoice.subtotal),
+                JournalLine(_income(invoice), -invoice.subtotal),
             ],
             by=by,
             now=now,
         )
     )
+
+
+def _income(invoice: Invoice) -> Account:
+    """A balance brought forward was earned before cutover: it isn't this year's fee income."""
+    return Account.OPENING_BALANCES if invoice.kind is InvoiceKind.OPENING else Account.FEE_INCOME
 
 
 async def post_invoice_voided(
@@ -127,7 +132,7 @@ async def post_invoice_voided(
             lines=[
                 JournalLine(Account.RECEIVABLE, -invoice.total, invoice.student_id),
                 JournalLine(Account.DISCOUNTS, -invoice.discount_total),
-                JournalLine(Account.FEE_INCOME, invoice.subtotal),
+                JournalLine(_income(invoice), invoice.subtotal),
             ],
             by=by,
             now=now,

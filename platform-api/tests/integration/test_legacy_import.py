@@ -6,7 +6,9 @@ system's migrations create them, and read through the real adapter.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
+from decimal import Decimal
 
 import asyncpg
 import httpx
@@ -82,6 +84,34 @@ CREATE TABLE attendance_students (
   date varchar(32) NOT NULL, status varchar(32) NOT NULL, notes text NULL,
   marked_by varchar(64) NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE academic_generated_results (
+  id varchar(64) PRIMARY KEY, session_id varchar(64) NOT NULL, term_id varchar(64) NOT NULL,
+  class_id varchar(64) NOT NULL, student_id varchar(64) NOT NULL,
+  student_name varchar(255) NOT NULL, no_of_times_school_opened int NOT NULL DEFAULT 0,
+  no_of_times_present int NOT NULL DEFAULT 0, no_of_times_absent int NOT NULL DEFAULT 0,
+  student_subject_records text NOT NULL DEFAULT '[]',
+  release_status varchar(32) NOT NULL DEFAULT 'pending', approved_at TIMESTAMP NULL,
+  generated_by varchar(255) NOT NULL DEFAULT 'x',
+  generated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE financial_invoices (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL, title varchar(255) NOT NULL,
+  amount decimal(15,2) NOT NULL DEFAULT 0, term varchar(32) NOT NULL,
+  status varchar(32) NOT NULL DEFAULT 'unpaid',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE financial_payments (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL,
+  amount decimal(15,2) NOT NULL DEFAULT 0, method varchar(32) NOT NULL, date varchar(32) NOT NULL,
+  status varchar(32) NOT NULL DEFAULT 'completed', invoice_id varchar(64) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE financial_advance_credits (
+  id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL,
+  amount decimal(15,2) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 OLD_DATA = """
@@ -125,6 +155,31 @@ INSERT INTO attendance_students (id, student_id, class_id, date, status, created
   ('a4', 'u-s1', 'c-1', '2026-05-07', 'holiday', '2026-05-07'),
   ('a5', 'u-s1', 'c-1', '2019-01-01', 'present', '2026-05-08'),
   ('a6', 'u-gone', 'c-1', '2026-05-04', 'present', '2026-05-09');
+INSERT INTO academic_generated_results (id, session_id, term_id, class_id, student_id,
+  student_name, no_of_times_school_opened, no_of_times_present, no_of_times_absent,
+  student_subject_records, release_status, approved_at) VALUES
+  ('g1', 's-1', 't-1', 'c-1', 'u-s1', 'Ada Obi', 60, 58, 2,
+   '[{"subjectId": "sub-1", "subject": "Mathematics", "caScore": 30, "examScore": 50,
+      "totalScore": 80, "grade_title": "A", "grade_name": "Excellent"},
+     {"subjectId": "sub-old", "subject": "Basic Science", "caScore": "20", "examScore": 40,
+      "totalScore": 60, "grade_title": "C", "grade_name": "Credit"}]',
+   'approved', '2025-12-15 09:00'),
+  ('g2', 's-1', 't-1', 'c-1', 'u-s2', 'Left Long Ago', 60, 50, 10,
+   '[{"subjectId": "sub-1", "subject": "Mathematics", "caScore": 25, "examScore": 45,
+      "totalScore": 70, "grade_title": "B", "grade_name": "Very good"}]',
+   'approved', '2025-12-15 09:00'),
+  ('g3', 's-1', 't-2', 'c-1', 'u-s1', 'Ada Obi', 0, 0, 0, '[]', 'pending', NULL),
+  ('g4', 's-1', 't-2', 'c-1', 'u-s2', 'Left Long Ago', 0, 0, 0, 'not json', 'approved',
+   '2026-04-10 09:00');
+INSERT INTO financial_invoices (id, student_id, title, amount, term, status) VALUES
+  ('i1', 'u-s1', 'First term fees', 50000, 'first', 'partial'),
+  ('i2', 'u-s1', 'Second term fees', 20000, 'second', 'unpaid'),
+  ('i3', 'u-s1', 'Old fees', 10000, 'first', 'paid'),
+  ('i4', 'u-gone', 'Fees', 1000, 'first', 'unpaid');
+INSERT INTO financial_payments (id, student_id, amount, method, date, invoice_id) VALUES
+  ('p1', 'u-s1', 15000, 'cash', '2025-10-01', 'i1'),
+  ('p2', 'u-s1', 10000, 'cash', '2025-09-01', 'i3');
+INSERT INTO financial_advance_credits (id, student_id, amount) VALUES ('ac1', 'u-s2', 5000);
 """.replace("{LEGACY}", LEGACY)
 
 
@@ -183,6 +238,12 @@ async def test_a_school_comes_over_from_the_old_system(
     assert k["guardians"].imported == 1
     att = k["attendance"]
     assert (att.read, att.imported, att.rejected_count) == (6, 3, 3), att.rejected
+    cards = k["report_cards"]
+    assert (cards.read, cards.imported, cards.rejected_count) == (4, 2, 1), cards.rejected
+    assert any("never approved" in n for n in cards.notes)
+    fees = k["fee_balances"]
+    assert (fees.read, fees.imported, fees.rejected_count) == (3, 2, 1), fees.rejected
+    assert any("NGN 55,000.00 owed and NGN 5,000.00 held" in n for n in fees.notes), fees.notes
 
     # People: the student keeps the old password and signs in with the admission number.
     signed = await client.post(
@@ -222,6 +283,65 @@ async def test_a_school_comes_over_from_the_old_system(
     p3 = next(c for c in classes if c["code"] == "P3")
     assert p3["class_teacher_id"] is not None
 
+    # Old report cards read like any released card, positions worked out across the class.
+    ada_id = await _user_id(owner_dsn, "ada@old.ng")
+    old_id = await _user_id(owner_dsn, "old@old.ng")
+    listed_cards = await client.get(f"/api/v1/assessment/students/{ada_id}/report-cards", headers=h)
+    assert listed_cards.status_code == 200, listed_cards.text
+    (summary,) = listed_cards.json()
+    assert (summary["term_name"], summary["average"], summary["position"], summary["out_of"]) == (
+        "First Term",
+        "70.00",
+        1,
+        2,
+    )
+    card = (
+        await client.get(
+            f"/api/v1/assessment/students/{ada_id}/report-cards/{summary['term_id']}", headers=h
+        )
+    ).json()
+    assert card["imported"] is True
+    assert card["released"] is True
+    maths = next(x for x in card["subjects"] if x["subject_name"] == "Mathematics")
+    assert (maths["parts"], maths["total"], maths["position"], maths["highest"]) == (
+        {"ca": "30.00", "exam": "50.00"},
+        "80.00",
+        1,
+        "80.00",
+    )
+    assert card["attendance"]["days"] == 60
+    pdf = await client.post(
+        "/api/v1/documents/report-cards",
+        headers=h,
+        json={"student_id": str(ada_id), "term_id": summary["term_id"]},
+    )
+    assert pdf.status_code in (200, 202), pdf.text
+
+    # Balances brought forward: what Ada owed is one open invoice, the credit is usable money.
+    ada_fees = (await client.get(f"/api/v1/finance/students/{ada_id}/statement", headers=h)).json()
+    assert ada_fees["net_due"]["amount_minor"] == 5_500_000
+    old_fees = (await client.get(f"/api/v1/finance/students/{old_id}/statement", headers=h)).json()
+    assert old_fees["credit"]["amount_minor"] == 500_000
+    trial = (await client.get("/api/v1/finance/ledger/trial-balance", headers=h)).json()
+    assert trial["balanced"] is True
+    accounts = {r["account"]: r["balance_minor"] for r in trial["rows"]}
+    assert accounts.get("fee_income", 0) == 0  # not this year's income
+    assert accounts["opening_balances"] == -5_000_000
+    (opening,) = (
+        await client.get(f"/api/v1/finance/invoices?student_id={ada_id}", headers=h)
+    ).json()["items"]
+    assert (opening["kind"], opening["status"]) == ("opening", "issued")
+    voided = await client.post(
+        f"/api/v1/finance/invoices/{opening['id']}/void",
+        headers=h,
+        json={"reason": "Settled in the old system after the export"},
+    )
+    assert voided.status_code == 200, voided.text
+    trial = (await client.get("/api/v1/finance/ledger/trial-balance", headers=h)).json()
+    accounts = {r["account"]: r["balance_minor"] for r in trial["rows"]}
+    assert accounts.get("fee_income", 0) == 0  # a void goes back where it came from
+    assert accounts["opening_balances"] == 500_000
+
     # Running it again brings nothing new over.
     again = await _run(container, old_school, commit=True)
     assert all(k.imported == 0 for k in again.kinds.values()), {
@@ -232,6 +352,15 @@ async def test_a_school_comes_over_from_the_old_system(
 
     trail = await client.get("/api/v1/audit-events?limit=100", headers=h)
     assert "migration.school_imported" in {e["action"] for e in trail.json()["items"]}
+
+
+async def _user_id(owner_dsn: str, email: str) -> str:
+    conn = await asyncpg.connect(owner_dsn)
+    try:
+        await conn.execute("SELECT set_config('app.rls_bypass', 'on', false)")
+        return str(await conn.fetchval("SELECT id FROM school_users WHERE email = $1", email))
+    finally:
+        await conn.close()
 
 
 async def test_an_unknown_school_is_refused(container: Container, old_school: str) -> None:
@@ -253,6 +382,35 @@ async def test_older_databases_without_later_columns(owner_dsn: str) -> None:
             );
             INSERT INTO legacy_v1.users (id, email, name, password_hash, roles)
             VALUES ('1', 'a@b.ng', 'A', 'x', '["student"]');
+            CREATE TABLE legacy_v1.academic_subjects (
+              id varchar(64) PRIMARY KEY, name varchar(255) NOT NULL
+            );
+            INSERT INTO legacy_v1.academic_subjects VALUES ('m', 'Mathematics'), ('e', 'English');
+            CREATE TABLE legacy_v1.academic_results (
+              id varchar(64) PRIMARY KEY, student_id varchar(64) NULL,
+              class_id varchar(64) NOT NULL, subject_id varchar(64) NOT NULL,
+              term_id varchar(64) NOT NULL, ca_score decimal(10,2) NULL,
+              exam_score decimal(10,2) NULL, total_score decimal(10,2) NULL, grade varchar(8),
+              status varchar(32) NOT NULL DEFAULT 'draft',
+              created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            INSERT INTO legacy_v1.academic_results
+              (id, student_id, class_id, subject_id, term_id, total_score, grade, status) VALUES
+              ('r1', '1', 'c', 'm', 't', 70, 'B', 'approved'),
+              ('r2', '1', 'c', 'e', 't', 60, 'C', 'approved'),
+              ('r3', '1', 'c', 'm', 't2', 50, 'D', 'draft'),
+              ('r4', NULL, 'c', 'm', 't', 1, 'F', 'approved');
+            CREATE TABLE legacy_v1.financial_invoices (
+              id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL,
+              amount decimal(15,2) NOT NULL, status varchar(32) NOT NULL
+            );
+            INSERT INTO legacy_v1.financial_invoices VALUES
+              ('i1', '1', 1000, 'partial'), ('i2', '1', 500, 'unpaid'), ('i3', '1', 9, 'paid');
+            CREATE TABLE legacy_v1.financial_payments (
+              id varchar(64) PRIMARY KEY, student_id varchar(64) NOT NULL,
+              amount decimal(15,2) NOT NULL, status varchar(32) NOT NULL
+            );
             """
         )
         async with PostgresLegacySource.open(f"{owner_dsn}?search_path=legacy_v1") as source:
@@ -261,7 +419,28 @@ async def test_older_databases_without_later_columns(owner_dsn: str) -> None:
             assert await source.classes() == []
             assert await source.guardians() == []
             assert [b async for b in source.attendance(10)] == []
-            assert await source.counts() == {"users": 1}
+            # Results kept only per subject are grouped per student, class and term.
+            first, second = await source.report_cards()
+            assert (first.term_id, first.approved, second.term_id, second.approved) == (
+                "t",
+                True,
+                "t2",
+                False,
+            )
+            assert [r["subject"] for r in json.loads(first.subjects or "")] == [
+                "English",
+                "Mathematics",
+            ]
+            # Payments can't be tied to invoices here: part-paid ones count in full, flagged.
+            (balance,) = await source.balances()
+            assert (balance.owed, balance.open_invoices, balance.payments_unlinked) == (
+                Decimal(1500),
+                2,
+                True,
+            )
+            counts = await source.counts()
+            assert counts["users"] == 1
+            assert counts["academic_results"] == 4
             # The snapshot is read-only.
             with pytest.raises(asyncpg.ReadOnlySQLTransactionError):
                 await source._conn.execute("DELETE FROM legacy_v1.users")

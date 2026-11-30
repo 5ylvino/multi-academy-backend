@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Protocol
 
 
@@ -87,6 +88,34 @@ class OldAttendance:
     marked_by: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class OldReportCard:
+    """One student's results for a term, as the old system generated them."""
+
+    id: str
+    term_id: str
+    class_id: str
+    student_id: str
+    subjects: str | None  # JSON text: one record per subject
+    approved: bool
+    approved_at: datetime | None
+    generated_at: datetime | None
+    days_open: int
+    days_present: int
+    days_absent: int
+
+
+@dataclass(frozen=True, slots=True)
+class OldBalance:
+    """What a student owed and had in hand in the old system."""
+
+    student_id: str
+    owed: Decimal  # open invoices less what was paid against each
+    credit: Decimal  # advance payments held for the student
+    open_invoices: int
+    payments_unlinked: bool  # the old database can't tie payments to invoices
+
+
 class LegacySource(Protocol):
     """One old school database, read in a single consistent snapshot."""
 
@@ -107,6 +136,10 @@ class LegacySource(Protocol):
     async def guardians(self) -> list[OldLink]: ...
 
     async def enrolments(self) -> list[OldLink]: ...
+
+    async def report_cards(self) -> list[OldReportCard]: ...
+
+    async def balances(self) -> list[OldBalance]: ...
 
     def attendance(self, batch: int) -> AsyncIterator[list[OldAttendance]]:
         """Student attendance in batches, oldest first."""

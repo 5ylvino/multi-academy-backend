@@ -17,9 +17,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from app.domain.academics.structure import (
     AcademicSession,
@@ -30,7 +31,11 @@ from app.domain.academics.structure import (
     Term,
     normalise_code,
 )
+from app.domain.assessment.repositories import StoredReportCard
+from app.domain.assessment.results import ResultRelease
 from app.domain.attendance.register import StudentMark
+from app.domain.finance.billing import Invoice, InvoiceKind, InvoiceLine
+from app.domain.finance.payments import Payment, PaymentMethod
 from app.domain.identity.guardians import GuardianLink, Relationship
 from app.domain.identity.profile import (
     Gender,
@@ -42,10 +47,21 @@ from app.domain.identity.roles import Realm, SchoolRole
 from app.domain.identity.user import UserAccount, UserStatus
 from app.domain.migration import mapping
 from app.domain.migration.mapping import Unmappable
+from app.domain.migration.report_cards import CardContext, CardInput, build_cards, subject_scores
 from app.domain.shared.errors import DomainError, NotFound
+from app.domain.shared.money import Money, minor_digits
 from app.domain.shared.value_objects import EmailAddress, Slug
 from app.use_cases.academics.sections import resolve_assignment, sectioned_roles
-from app.use_cases.migration.source import LegacySource, OldUser
+from app.use_cases.finance.billing import INVOICE_SERIES, invoice_number
+from app.use_cases.finance.common import (
+    due_date,
+    load_settings,
+    post_invoice_issued,
+    post_payment,
+    settle,
+)
+from app.use_cases.finance.payments import RECEIPT_SERIES, receipt_number
+from app.use_cases.migration.source import LegacySource, OldReportCard, OldUser
 from app.use_cases.shared import audit
 from app.use_cases.shared.ports import Clock, Scope, UnitOfWork, UnitOfWorkFactory
 
@@ -155,6 +171,8 @@ class LegacyImporter:
             await self._enrolments(uow, source, state, report.kind("enrolments"))
             await self._guardians(uow, source, state, report.kind("guardians"))
             await self._attendance(uow, source, state, report.kind("attendance"))
+            await self._results(uow, source, state, report.kind("report_cards"))
+            await self._balances(uow, source, state, report.kind("fee_balances"))
             report.finished_at = self._clock.now()
             if commit:
                 uow.audit(
@@ -646,6 +664,249 @@ class LegacyImporter:
                 added = await uow.attendance.import_marks(list(marks.values()))
                 rep.imported += added
                 rep.already += len(marks) - added
+
+    # ---- results -------------------------------------------------------------------------
+
+    async def _results(
+        self, uow: UnitOfWork, source: LegacySource, st: _State, rep: KindReport
+    ) -> None:
+        """Approved report cards, frozen and released as they were in the old system."""
+        known = await uow.legacy_ids.known("report_card")
+        groups: dict[tuple[UUID, UUID], list[OldReportCard]] = defaultdict(list)
+        pending: dict[tuple[str, str], int] = defaultdict(int)
+        for old in await source.report_cards():
+            rep.read += 1
+            if old.id in known:
+                rep.already += 1
+                continue
+            if not old.approved:
+                pending[(old.class_id, old.term_id)] += 1
+                continue
+            term_id, class_id = st.terms.get(old.term_id), st.classes.get(old.class_id)
+            if term_id is None or class_id is None or old.student_id not in st.users:
+                rep.reject(
+                    f"report card {old.id}", "its term, class or student wasn't brought over"
+                )
+                continue
+            groups[(term_id, class_id)].append(old)
+        for (old_class, old_term), n in pending.items():
+            rep.note(
+                f"{n} report card(s) for class {old_class}, term {old_term} were never approved in "
+                "the old system and were left out; finish them here"
+            )
+        subject_for: dict[str, tuple[UUID, str]] = {}
+        for old_id, new_id in st.subjects.items():
+            subject = await uow.academics.get_subject(new_id)
+            if subject is not None:
+                subject_for[old_id] = (new_id, subject.name)
+
+        def stand_in(name: str) -> UUID:
+            return uuid5(NAMESPACE_URL, f"masms:legacy-subject:{st.tenant_id}:{name.casefold()}")
+
+        added: dict[str, UUID] = {}
+        for (term_id, class_id), olds in groups.items():
+            term = await uow.academics.get_term(term_id)
+            cls = await uow.academics.get_class(class_id)
+            if term is None or cls is None:  # pragma: no cover - mapped above
+                continue
+            label = f"{cls.name} {term.name}"
+            if await uow.assessment.get_release(term_id, class_id) is not None:
+                rep.matched += len(olds)
+                rep.note(f"{label}: already has results here; the old cards were left out")
+                continue
+            session = await uow.academics.get_session(term.session_id)
+            later = sorted(
+                (
+                    t
+                    for t in await uow.academics.list_terms(term.session_id)
+                    if t.starts_on > term.starts_on
+                ),
+                key=lambda t: t.starts_on,
+            )
+            students = {st.users[o.student_id] for o in olds}
+            names = await uow.users.school_names(
+                students | ({cls.class_teacher_id} if cls.class_teacher_id else set())
+            )
+            inputs: list[CardInput] = []
+            by_student: dict[UUID, OldReportCard] = {}
+            for old in olds:
+                student_id = st.users[old.student_id]
+                if student_id in by_student:
+                    rep.reject(f"report card {old.id}", "the student has two cards for this term")
+                    continue
+                try:
+                    scores = subject_scores(old.subjects, subject_for, stand_in)
+                except Unmappable as exc:
+                    rep.reject(f"report card {old.id}", str(exc))
+                    continue
+                by_student[student_id] = old
+                inputs.append(
+                    CardInput(
+                        student_id=student_id,
+                        student_name=names.get(student_id, ""),
+                        subjects=scores,
+                        attendance={
+                            "present": old.days_present,
+                            "late": 0,
+                            "absent": old.days_absent,
+                            "excused": 0,
+                            "days": old.days_open,
+                        },
+                    )
+                )
+            if not inputs:
+                continue
+            cards = build_cards(
+                CardContext(
+                    class_id=cls.id,
+                    class_name=cls.name,
+                    school_level=cls.school_level.value,
+                    class_teacher=names.get(cls.class_teacher_id) if cls.class_teacher_id else None,
+                    term_id=term.id,
+                    term_name=term.name,
+                    term_code=term.code.value,
+                    session_name=session.name if session else "",
+                    starts_on=term.starts_on,
+                    ends_on=term.ends_on,
+                    next_term_starts_on=later[0].starts_on if later else None,
+                ),
+                inputs,
+            )
+            released = max(
+                (o.approved_at or o.generated_at or st.now for o in by_student.values()),
+                default=st.now,
+            )
+            released = released if released.tzinfo else released.replace(tzinfo=UTC)
+            await uow.assessment.add_release(
+                ResultRelease.first(
+                    tenant_id=st.tenant_id,
+                    term_id=term_id,
+                    class_id=class_id,
+                    by=st.owner_id,
+                    now=released,
+                )
+            )
+            await uow.assessment.save_report_cards(
+                [
+                    StoredReportCard(
+                        term_id=term_id,
+                        student_id=student_id,
+                        class_id=class_id,
+                        version=1,
+                        data=card,
+                        released_at=released,
+                        visible=True,
+                    )
+                    for student_id, card in cards.items()
+                ]
+            )
+            for student_id, old in by_student.items():
+                added[old.id] = student_id
+            rep.imported += len(cards)
+        await uow.legacy_ids.remember("report_card", added, st.now)
+
+    # ---- fees ----------------------------------------------------------------------------
+
+    async def _balances(
+        self, uow: UnitOfWork, source: LegacySource, st: _State, rep: KindReport
+    ) -> None:
+        """Each student's balance at cutover, brought forward: what they owe becomes one open
+        invoice, money held for them becomes credit. Both post against opening balances, not
+        this year's income or cash, and nobody is notified."""
+        known = await uow.legacy_ids.known("opening_balance")
+        settings = await load_settings(uow, st.tenant_id)
+        currency = settings.currency
+        today = st.now.date()
+        term = await uow.academics.current_term()
+        owed_total = credit_total = 0
+        added: dict[str, UUID] = {}
+        for old in await source.balances():
+            rep.read += 1
+            if old.student_id in known:
+                rep.already += 1
+                continue
+            student_id = st.users.get(old.student_id)
+            student = await uow.users.get(student_id) if student_id else None
+            if student is None or SchoolRole.STUDENT.value not in student.roles:
+                rep.reject(f"balance of {old.student_id}", "the student wasn't brought over")
+                continue
+            who = student.email.value if student.email else student.full_name
+            if old.payments_unlinked:
+                rep.note(
+                    f"{who}: part-paid invoices counted in full (the old database can't tell "
+                    "what was paid against them); check this balance"
+                )
+            net = _minor(old.owed, currency) - _minor(old.credit, currency)
+            if net == 0:
+                continue
+            await uow.finance.lock_student(student.id)
+            if net > 0:
+                class_id = (
+                    await uow.academics.class_of_student(student.id, term.session_id)
+                    if term
+                    else None
+                )
+                invoice = Invoice.issue(
+                    tenant_id=st.tenant_id,
+                    number=invoice_number(
+                        await uow.finance.next_number(INVOICE_SERIES), today.year
+                    ),
+                    kind=InvoiceKind.OPENING,
+                    student_id=student.id,
+                    class_id=class_id,
+                    session_id=term.session_id if term else None,
+                    term_id=term.id if term else None,
+                    currency=currency,
+                    lines=[
+                        InvoiceLine(
+                            description="Balance brought forward from the previous system",
+                            amount=Money.positive(net, currency),
+                        )
+                    ],
+                    scholarships=[],
+                    due_on=due_date(settings, today, None),
+                    today=today,
+                    by=st.owner_id,
+                    now=st.now,
+                )
+                await uow.finance.add_invoices([invoice])
+                await post_invoice_issued(uow, invoice, by=st.owner_id, now=st.now)
+                added[old.student_id] = invoice.id
+                owed_total += net
+            else:
+                payment = Payment.receive(
+                    tenant_id=st.tenant_id,
+                    receipt_number=receipt_number(
+                        await uow.finance.next_number(RECEIPT_SERIES), today.year
+                    ),
+                    student_id=student.id,
+                    amount=Money.positive(-net, currency),
+                    method=PaymentMethod.OPENING_BALANCE,
+                    reference="Brought forward from the previous system",
+                    received_on=today,
+                    by=st.owner_id,
+                    now=st.now,
+                )
+                await uow.finance.add_payment(payment)
+                await post_payment(uow, payment, reverse=False, by=st.owner_id, now=st.now)
+                added[old.student_id] = payment.id
+                credit_total += -net
+            await settle(
+                uow, tenant_id=st.tenant_id, student_id=student.id, by=st.owner_id, now=st.now
+            )
+            rep.imported += 1
+        await uow.legacy_ids.remember("opening_balance", added, st.now)
+        if added:
+            rep.note(
+                f"Brought forward: {Money(owed_total, currency)} owed and "
+                f"{Money(credit_total, currency)} held as credit. Reconcile with the old "
+                "system's debtors list before cutover."
+            )
+
+
+def _minor(amount: Decimal, currency: str) -> int:
+    digits = minor_digits(currency)
+    return int((amount * (Decimal(10) ** digits)).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def _span(start: str | None, end: str | None, terms: list[Any]) -> tuple[date, date]:

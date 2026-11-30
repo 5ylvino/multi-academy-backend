@@ -772,7 +772,11 @@ MASMS_LEGACY_DSN=... uv run python -m app.presentation.cli legacy-import --schoo
   there. The connection string comes from `MASMS_LEGACY_DSN` or a prompt, never the command line,
   and is shown without its password in errors. Use a read-only database user.
 - Brings over people, sessions and terms, classes, subjects (with their classes and teachers),
-  class lists (into the current session), parent links and attendance. People already here are
+  class lists (into the current session), parent links, attendance, approved report cards
+  (released here as they were, marked `imported`, counting towards cumulative results and
+  promotion) and each student's fee balance (one "brought forward" invoice for what they owed,
+  or credit for money held, both against the `opening_balances` ledger account so they never
+  count as this year's income or cash; voiding or reversing one goes back the same way). People already here are
   matched by email. Old passwords keep working; anyone without one is left pending for an invite.
   Archived people come over disabled.
 - Without `--commit` everything is checked and the JSON report printed, then rolled back. The
@@ -782,3 +786,5 @@ MASMS_LEGACY_DSN=... uv run python -m app.presentation.cli legacy-import --schoo
 - What can't be mapped (unknown roles or levels, unreadable dates, attendance outside every
   session) is listed with the reason instead of guessed. The run is audited as
   `migration.school_imported` with counts only.
+- The step-by-step plan for a school's move, with checks and rollback:
+  [docs/cutover-runbook.md](docs/cutover-runbook.md).

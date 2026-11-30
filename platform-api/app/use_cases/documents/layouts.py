@@ -31,6 +31,7 @@ _METHODS = {
     "pos": "Card (POS)",
     "cheque": "Cheque",
     "online": "Online",
+    "opening_balance": "Brought forward",
 }
 
 
@@ -103,7 +104,14 @@ def report_card(content: Mapping[str, Any], header: PrintHeader, *, reference: s
     )
     has_earlier = any(line.get("earlier_totals") for line in card.get("subjects", []))
     columns = [Column("Subject", weight=2.4)]
-    columns += [Column(f"{c['name']} ({c['max_score']})", Align.RIGHT, 1.0) for c in components]
+    columns += [
+        Column(
+            f"{c['name']} ({c['max_score']})" if c.get("max_score") else str(c["name"]),
+            Align.RIGHT,
+            1.0,
+        )
+        for c in components
+    ]
     columns += [Column("Total", Align.RIGHT, 0.9)]
     if has_earlier:
         columns += [Column("Cumulative", Align.RIGHT, 1.1)]
@@ -159,6 +167,10 @@ def report_card(content: Mapping[str, Any], header: PrintHeader, *, reference: s
         blocks.append(Note("Class teacher's comment", str(comments["class_teacher"])))
     if comments.get("head"):
         blocks.append(Note("Head's comment", str(comments["head"])))
+    if card.get("imported"):
+        blocks.append(
+            Note("Record", "Brought over from the school's previous system as released there.")
+        )
     blocks.append(
         Signatures(
             lines=(
