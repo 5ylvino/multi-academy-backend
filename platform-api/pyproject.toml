@@ -143,6 +143,7 @@ modules = [
   "app.domain.safeguarding",
   "app.domain.operations",
   "app.domain.assessment",
+  "app.domain.cbt",
   "app.domain.documents",
   "app.domain.portal",
 ]

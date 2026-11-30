@@ -77,6 +77,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `ae80f3c` | Parent-to-child links, optional online payments (off by default), proof-of-payment upload with bursar review, object storage (local + S3/Neon), request body size limit |
 | `6678788` | Refactor: code moved from `src/masms/` to `platform-api/app/` |
 | `ce575ff` | Online payments with Paystack: school connects its own account (keys checked, secret encrypted), parents pay for linked children, credited only after Paystack confirms (webhook, return or reconciliation), every path idempotent; outage, late payment, wrong currency and disconnect handled; switchable provider port |
+| (this commit) | Computer-based tests: a question bank per subject (single and multiple choice, true or false, numeric, short text, all marked by the server), exams drafted by teachers for the subjects they teach and opened by leaders (teachers open their own practice quizzes), questions frozen on opening, per-student shuffling, a server-kept clock with a worker that submits timed-out attempts, autosave, three results policies, results with item analysis, notices to students and parents, database guards on published papers and submitted attempts, and a per-section `cbt` switch |
 | `6f1cf13` | PDF documents: report cards (preview stamp before release), fee statements and payment receipts made by the worker from a snapshot taken through the same visibility checks as the screens, deduplicated per person, kept a week then purged, downloadable only by the person who asked, every request audited; school letterhead (address, contacts, motto) and crest printed on every page; DejaVu Sans embedded for Nigerian names and the naira sign |
 | `bcb0480` | Home dashboards: `GET /api/v1/portal/home` returns the cards that fit each person in one call, cached 30 seconds: children (class, today's mark, term attendance, fees due, latest report card, bus, exeat) for parents and students, classes and draft score sheets for teachers, term fee totals and money collected for finance staff, and roll, registers and attendance for leaders (section heads see their section only) |
 | `a1761ee` | Account security: two-step verification for school users (required for director, school admin, bursar and IT admin at sign-in, email verification and invite acceptance; optional for everyone else; reset by an admin), forgotten-password links for both realms (single use, 30 minutes, newest only, no account probing), change password, signed-in devices with sign-out of one or all others, revoked sessions refused at once through a Redis deny list, and school account care (change name, roles, capabilities and sections, close and reopen accounts, resend invites); role changes sign the person out |
@@ -130,8 +131,11 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
     school user; RLS)
 22. `0022` documents (PDF requests with their snapshot, status and stored file; RLS) and school
     letterheads (address, contacts, motto, crest; RLS)
+23. `0023` computer-based tests (question bank, exams, frozen exam questions, attempts; RLS; no
+    deletes of questions, exams or attempts; triggers refuse changes to a published paper or a
+    submitted attempt; the `cbt` section feature switched on for every section)
 
-**Quality at last run:** 528 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 552 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -142,9 +146,9 @@ session). Build it once locally: `docker compose up --build`.
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:
 
-1. **Phase 3 remainder:** CBT exams and question banks, timetable, school calendar, lesson
-   notes, end-of-session promotion, library and consent slips. Account security, school MFA, the home dashboards and PDF
-   documents are done.
+1. **Phase 3 remainder:** timetable, school calendar, lesson notes, end-of-session promotion,
+   library and consent slips. Account security, school MFA, the home dashboards, PDF documents
+   and computer-based tests are done.
 2. Hardening pass: console tables to their own schema and DB role.
 3. **Phase 4** (growth): tutoring, intelligence (AI). AI tutor requirements from the owner
    (27 Nov 2026), see section 8.
@@ -177,6 +181,9 @@ Follow-ups noted:
 - Results: affective and psychomotor ratings (punctuality, neatness, sports) on the card;
   end-of-session promotion from the third term's results; a check that report card emails aren't sent twice if a send
   fails part way.
+- CBT: copy a test's scores into a gradebook component (for example a CA test); images and
+  formulas in questions (on the `ObjectStore`); bulk import of questions from a spreadsheet;
+  recording when a student leaves the exam page; question pools (draw N at random per student).
 - Communication: web push and SMS for urgent alerts (email only today); attachments on
   messages; read receipts per person for urgent alerts in the console.
 - Payroll: remitting PAYE and pension to the authorities (payable accounts are ready; a
@@ -257,6 +264,9 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | Teachers see only the clinic alert, not the record | Least privilege for health data: a teacher needs to know about the peanut allergy, not the diagnosis history |
 | PDFs are made by the worker from a snapshot taken at request time | The request runs the screen's own visibility checks, so a PDF can never show more than the screen; rendering is CPU work that must not slow the API |
 | Only the person who asked can open a PDF, and copies expire after a week | A PDF holds grades or money; short-lived per-person copies limit what leaks if a link or id is shared |
+| CBT papers are frozen copies of bank questions | Teachers keep improving the bank; a paper students have sat must never change underneath their marks |
+| `cbt:publish` is checked as granted, not implied by `cbt:manage` | Teachers hold `cbt:manage` for their own questions and drafts; only leaders open tests and exams, so the usual "manage implies everything" rule can't apply here |
+| The server keeps the exam clock | A student's device clock can't be trusted; deadlines, the grace period and auto-submission are all decided on the server |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 
 ## 7. Conventions

@@ -42,6 +42,9 @@ from app.use_cases.assessment.setup import AssessmentSetup
 from app.use_cases.attendance.registers import StudentRegisters
 from app.use_cases.attendance.staff import StaffAttendance
 from app.use_cases.audit.trail import AuditTrail
+from app.use_cases.cbt.bank import QuestionBank
+from app.use_cases.cbt.exams import CbtExams
+from app.use_cases.cbt.taking import CbtTaking
 from app.use_cases.communication.alerts import SendUrgentAnnouncement
 from app.use_cases.communication.announcements import Announcements
 from app.use_cases.communication.conversations import Conversations
@@ -179,6 +182,9 @@ class UseCases:
     school_user_lifecycle: SchoolUserLifecycle
     dashboards: Dashboards
     documents: Documents
+    question_bank: QuestionBank
+    cbt_exams: CbtExams
+    cbt_taking: CbtTaking
     letterheads: Letterheads
     find_platform_user_id: FindPlatformUserId
     student_registers: StudentRegisters
@@ -547,6 +553,9 @@ def build_container(
             payments=Payments(uow_factory=uow, clock=clock, school_time=school_time),
         ),
         letterheads=Letterheads(uow_factory=uow, clock=clock, store=object_store),
+        question_bank=QuestionBank(uow_factory=uow, clock=clock),
+        cbt_exams=CbtExams(uow_factory=uow, clock=clock),
+        cbt_taking=CbtTaking(uow_factory=uow, clock=clock, secrets=secrets),
         find_platform_user_id=FindPlatformUserId(uow_factory=uow),
         student_registers=StudentRegisters(uow_factory=uow, clock=clock, school_time=school_time),
         staff_attendance=StaffAttendance(

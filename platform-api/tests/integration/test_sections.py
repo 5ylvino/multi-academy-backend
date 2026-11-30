@@ -27,6 +27,7 @@ ALL_FEATURES = [
     "gate",
     "transport",
     "boarding",
+    "cbt",
 ]
 
 

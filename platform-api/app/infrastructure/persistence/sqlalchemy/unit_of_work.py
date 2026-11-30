@@ -19,6 +19,7 @@ from app.infrastructure.persistence.repositories.academics import SqlAcademicsRe
 from app.infrastructure.persistence.repositories.assessment import SqlAssessmentRepository
 from app.infrastructure.persistence.repositories.attendance import SqlAttendanceRepository
 from app.infrastructure.persistence.repositories.audit import SqlAuditLogRepository
+from app.infrastructure.persistence.repositories.cbt import SqlCbtRepository
 from app.infrastructure.persistence.repositories.communication import (
     SqlCommunicationRepository,
 )
@@ -121,6 +122,7 @@ class SqlAlchemyUnitOfWork:
         self.assessment = SqlAssessmentRepository(s, self._scope)
         self.portal = SqlPortalRepository(s, self._scope)
         self.documents = SqlDocumentRepository(s, self._scope)
+        self.cbt = SqlCbtRepository(s, self._scope)
         return self
 
     async def __aexit__(

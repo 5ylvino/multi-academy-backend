@@ -12,6 +12,7 @@ from uuid import UUID
 from app.domain.academics.repositories import AcademicsRepository, SectionRepository
 from app.domain.assessment.repositories import AssessmentRepository
 from app.domain.attendance.repositories import AttendanceRepository
+from app.domain.cbt.repositories import CbtRepository
 from app.domain.communication.repositories import CommunicationRepository
 from app.domain.documents.repositories import DocumentRepository
 from app.domain.finance.repositories import (
@@ -338,6 +339,9 @@ class UnitOfWork(Protocol):
 
     @property
     def documents(self) -> DocumentRepository: ...
+
+    @property
+    def cbt(self) -> CbtRepository: ...
 
     @property
     def sections(self) -> SectionRepository: ...

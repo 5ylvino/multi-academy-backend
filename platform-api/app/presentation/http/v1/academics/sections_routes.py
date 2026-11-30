@@ -115,7 +115,7 @@ async def set_staff_coverage(
 
 
 Feature = Literal[
-    "attendance", "gradebook", "report_cards", "clinic", "gate", "transport", "boarding"
+    "attendance", "gradebook", "report_cards", "clinic", "gate", "transport", "boarding", "cbt"
 ]
 
 

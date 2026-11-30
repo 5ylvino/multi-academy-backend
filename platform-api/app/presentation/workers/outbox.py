@@ -1,8 +1,8 @@
 """Outbox worker: ``python -m app.presentation.workers.outbox``.
 
 Also reconciles pending online payments every five minutes, deletes expired PDF files hourly,
-and runs platform billing every fifteen minutes (every step of it is safe to run on several
-replicas at once).
+submits timed-out exam attempts every minute, and runs platform billing every fifteen minutes
+(every step of it is safe to run on several replicas at once).
 
 Run as many replicas as needed; each claims different rows. Stops cleanly on SIGTERM.
 """
@@ -28,6 +28,8 @@ PURGE_EVERY_SECONDS = 3600
 RECONCILE_EVERY_SECONDS = 300
 #: Platform billing: issue invoices, send reminders, suspend for non-payment, confirm payments.
 BILLING_EVERY_SECONDS = 900
+#: Submit exam attempts whose time ran out while the student was away.
+CBT_SWEEP_EVERY_SECONDS = 60
 
 
 async def run() -> None:
@@ -44,6 +46,7 @@ async def run() -> None:
     last_purge = loop.time()
     last_reconcile = loop.time()
     last_billing = loop.time() - BILLING_EVERY_SECONDS  # first run soon after start
+    last_cbt = loop.time()
     try:
         while not stop.is_set():
             try:
@@ -78,6 +81,14 @@ async def run() -> None:
                         _log.info("billing.cycle", **fields)
                 except Exception:
                     _log.exception("billing.cycle_failed")
+            if loop.time() - last_cbt > CBT_SWEEP_EVERY_SECONDS:
+                last_cbt = loop.time()
+                try:
+                    finished = await container.use_cases.cbt_taking.finish_overdue()
+                    if finished:
+                        _log.info("cbt.attempts_finished", attempts=finished)
+                except Exception:
+                    _log.exception("cbt.sweep_failed")
             if handled == 0:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=IDLE_SLEEP_SECONDS)

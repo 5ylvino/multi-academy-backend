@@ -10,6 +10,7 @@ from app.presentation.http.v1.assessment import results_routes as results
 from app.presentation.http.v1.assessment import routes as assessment
 from app.presentation.http.v1.attendance import routes as attendance
 from app.presentation.http.v1.audit import routes as audit
+from app.presentation.http.v1.cbt import routes as cbt_routes
 from app.presentation.http.v1.communication import routes as communication
 from app.presentation.http.v1.documents import routes as documents_routes
 from app.presentation.http.v1.finance import online_routes, spending_routes
@@ -51,6 +52,7 @@ api_router.include_router(guardian_routes.router)
 api_router.include_router(sections.router)
 api_router.include_router(portal_routes.router)
 api_router.include_router(documents_routes.router)
+api_router.include_router(cbt_routes.router)
 api_router.include_router(academics.router)
 api_router.include_router(assessment.router)
 api_router.include_router(results.router)

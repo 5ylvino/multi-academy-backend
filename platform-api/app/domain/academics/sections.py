@@ -64,6 +64,7 @@ class SectionFeature(StrEnum):
     GATE = "gate"
     TRANSPORT = "transport"
     BOARDING = "boarding"
+    CBT = "cbt"
 
 
 FEATURE_NAMES = {
@@ -74,6 +75,7 @@ FEATURE_NAMES = {
     SectionFeature.GATE: "Gate and pickup",
     SectionFeature.TRANSPORT: "Transport",
     SectionFeature.BOARDING: "Boarding",
+    SectionFeature.CBT: "Computer-based tests",
 }
 
 

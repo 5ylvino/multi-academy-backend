@@ -591,3 +591,31 @@ then the worker deletes them. Each request is in the audit trail; 30 requests pe
 minutes. DejaVu Sans is embedded, so Yoruba, Igbo and Hausa letters and the naira sign print
 correctly.
 
+## Computer-based tests (CBT)
+
+| Method | Path | Who |
+| --- | --- | --- |
+| POST, GET | `/api/v1/cbt/questions` | `cbt:manage`: write questions for subjects you teach (leaders: any subject in their section); search the bank |
+| GET, PUT | `/api/v1/cbt/questions/{id}` | Read; change (author or a leader) |
+| POST | `/api/v1/cbt/questions/{id}/retire` | Author or a leader. Questions are never deleted |
+| POST, GET | `/api/v1/cbt/exams` | Draft a practice quiz, test or exam for one subject and one or more classes; list them |
+| GET, PUT | `/api/v1/cbt/exams/{id}` | The paper with answers (the exam's teachers and leaders); change a draft |
+| PUT | `/api/v1/cbt/exams/{id}/questions` | Set the questions in order, with optional points per question |
+| POST | `/api/v1/cbt/exams/{id}/publish` | Leaders (`cbt:publish`) open tests and exams; a teacher may open their own practice quiz. Freezes the questions and tells the students |
+| POST | `/api/v1/cbt/exams/{id}/cancel`, `/close`, `/release` | Cancel before it opens, close an open one early, release results |
+| GET | `/api/v1/cbt/exams/{id}/results` | Scores per student, class summary and item analysis (who got each question right, which options were picked) |
+| GET | `/api/v1/cbt/my-exams` | Students: their exams; parents pass `student_id` for a child |
+| POST | `/api/v1/cbt/exams/{id}/attempts` | Students: start, or resume the open attempt |
+| GET | `/api/v1/cbt/attempts/{id}/paper` | The paper in the student's own order, with saved answers and `seconds_left`; never the right answers |
+| PUT | `/api/v1/cbt/attempts/{id}/answers` | Save answers as you go (only what changed) |
+| POST | `/api/v1/cbt/attempts/{id}/submit` | Submit; the score shows now, after the window closes, or on release, as the exam says |
+| GET | `/api/v1/cbt/attempts/{id}` | Review with right answers and explanations once results are visible |
+
+Question kinds: single choice, multiple choice (all or nothing), true or false, numeric (with a
+tolerance) and short text (any accepted answer, ignoring case and spacing). All are marked by the
+server. The server keeps the clock: an attempt ends at its duration or the exam's close, whichever
+comes first, with 30 seconds' grace for the network; the worker submits attempts left open. Tests
+and exams allow one attempt; practice quizzes up to ten. Questions and options are shuffled per
+student unless turned off. The database refuses changes to a published paper and to a submitted
+attempt. Sections can switch the `cbt` feature off.
+
