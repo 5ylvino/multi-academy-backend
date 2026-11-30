@@ -99,6 +99,7 @@ from app.use_cases.platform.feature_flags import (
     UpsertFlag,
 )
 from app.use_cases.platform.plans import ListPlans, UpsertPlan
+from app.use_cases.portal.dashboards import Dashboards
 from app.use_cases.safeguarding.alerts import SendUrgentConcernAlert
 from app.use_cases.safeguarding.cases import Safeguarding
 from app.use_cases.shared.ports import (
@@ -172,6 +173,7 @@ class UseCases:
     account_security: AccountSecurity
     revocations: SessionRevocations
     school_user_lifecycle: SchoolUserLifecycle
+    dashboards: Dashboards
     find_platform_user_id: FindPlatformUserId
     student_registers: StudentRegisters
     staff_attendance: StaffAttendance
@@ -528,6 +530,7 @@ def build_container(
             secrets=secrets,
             secret_hasher=secret_hasher,
         ),
+        dashboards=Dashboards(uow_factory=uow, cache=cache, clock=clock, school_time=school_time),
         find_platform_user_id=FindPlatformUserId(uow_factory=uow),
         student_registers=StudentRegisters(uow_factory=uow, clock=clock, school_time=school_time),
         staff_attendance=StaffAttendance(

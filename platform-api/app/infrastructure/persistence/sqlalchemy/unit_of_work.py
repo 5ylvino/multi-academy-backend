@@ -45,6 +45,7 @@ from app.infrastructure.persistence.repositories.platform import (
     SqlFeatureFlagRepository,
     SqlPlanRepository,
 )
+from app.infrastructure.persistence.repositories.portal import SqlPortalRepository
 from app.infrastructure.persistence.repositories.safeguarding import SqlSafeguardingRepository
 from app.infrastructure.persistence.repositories.scope_state import ScopeState
 from app.infrastructure.persistence.repositories.sections import SqlSectionRepository
@@ -117,6 +118,7 @@ class SqlAlchemyUnitOfWork:
         self.transport = SqlTransportRepository(s, self._scope)
         self.hostel = SqlHostelRepository(s, self._scope)
         self.assessment = SqlAssessmentRepository(s, self._scope)
+        self.portal = SqlPortalRepository(s, self._scope)
         return self
 
     async def __aexit__(

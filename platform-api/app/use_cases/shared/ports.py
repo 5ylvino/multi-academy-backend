@@ -35,6 +35,7 @@ from app.domain.operations.repositories import (
 )
 from app.domain.payroll.repositories import PayrollRepository
 from app.domain.platform.repositories import FeatureFlagRepository, PlanRepository
+from app.domain.portal.repositories import PortalRepository
 from app.domain.safeguarding.repositories import SafeguardingRepository
 from app.domain.shared.entity import AggregateRoot
 from app.domain.shared.events import DomainEvent
@@ -330,6 +331,9 @@ class UnitOfWork(Protocol):
 
     @property
     def academics(self) -> AcademicsRepository: ...
+
+    @property
+    def portal(self) -> PortalRepository: ...
 
     @property
     def sections(self) -> SectionRepository: ...

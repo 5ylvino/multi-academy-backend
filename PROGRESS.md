@@ -77,6 +77,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `ae80f3c` | Parent-to-child links, optional online payments (off by default), proof-of-payment upload with bursar review, object storage (local + S3/Neon), request body size limit |
 | `6678788` | Refactor: code moved from `src/masms/` to `platform-api/app/` |
 | `ce575ff` | Online payments with Paystack: school connects its own account (keys checked, secret encrypted), parents pay for linked children, credited only after Paystack confirms (webhook, return or reconciliation), every path idempotent; outage, late payment, wrong currency and disconnect handled; switchable provider port |
+| (this commit) | Home dashboards: `GET /api/v1/portal/home` returns the cards that fit each person in one call, cached 30 seconds: children (class, today's mark, term attendance, fees due, latest report card, bus, exeat) for parents and students, classes and draft score sheets for teachers, term fee totals and money collected for finance staff, and roll, registers and attendance for leaders (section heads see their section only) |
 | `a1761ee` | Account security: two-step verification for school users (required for director, school admin, bursar and IT admin at sign-in, email verification and invite acceptance; optional for everyone else; reset by an admin), forgotten-password links for both realms (single use, 30 minutes, newest only, no account probing), change password, signed-in devices with sign-out of one or all others, revoked sessions refused at once through a Redis deny list, and school account care (change name, roles, capabilities and sections, close and reopen accounts, resend invites); role changes sign the person out |
 | `d8b160c` | Sections: the staff check-in register and the list of sent announcements show section leaders only their own section |
 | `e2017b6` | School sections: nursery, primary and secondary as sections chosen at sign-up (nursery with primary or apart, or any grouping), each level in exactly one section (DB key), heads and staff assigned to sections with role fit checks, everyone outside the whole-school leaders sees and acts only in their own sections (classes, subjects, enrolment, rosters, people lists, attendance, gradebook, results, announcements, fees, clinic, gate, transport, boarding), the owner chooses per role whether service staff work per section, features switched on or off per section, re-arranging sections moves staff and no data, bootstrap carries sections; backfill for existing schools |
@@ -127,7 +128,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 21. `0021` school MFA factors (encrypted authenticator seeds and recovery code hashes per
     school user; RLS)
 
-**Quality at last run:** 505 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 507 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -138,10 +139,9 @@ session). Build it once locally: `docker compose up --build`.
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:
 
-1. **Phase 3 remainder:** the portal (parent, student, teacher, bursar and leader dashboards),
-   then reports (PDF report cards, fee statements and receipts as background jobs), CBT exams
+1. **Phase 3 remainder:** reports (PDF report cards, fee statements and receipts as background jobs), CBT exams
    and question banks, timetable, school calendar, lesson notes, end-of-session promotion,
-   library and consent slips. Account security and school MFA are done.
+   library and consent slips. Account security, school MFA and the home dashboards are done.
 2. Hardening pass: console tables to their own schema and DB role.
 3. **Phase 4** (growth): tutoring, intelligence (AI). AI tutor requirements from the owner
    (27 Nov 2026), see section 8.

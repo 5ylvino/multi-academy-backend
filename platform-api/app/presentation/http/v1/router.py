@@ -30,6 +30,7 @@ from app.presentation.http.v1.operations import (
 )
 from app.presentation.http.v1.payroll import routes as payroll
 from app.presentation.http.v1.platform import routes as platform
+from app.presentation.http.v1.portal import routes as portal_routes
 from app.presentation.http.v1.safeguarding import routes as safeguarding
 from app.presentation.http.v1.subscriptions import routes as subscriptions
 from app.presentation.http.v1.tenancy import routes as tenancy
@@ -47,6 +48,7 @@ api_router.include_router(platform.router)
 api_router.include_router(users.router)
 api_router.include_router(guardian_routes.router)
 api_router.include_router(sections.router)
+api_router.include_router(portal_routes.router)
 api_router.include_router(academics.router)
 api_router.include_router(assessment.router)
 api_router.include_router(results.router)

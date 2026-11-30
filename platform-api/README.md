@@ -549,3 +549,25 @@ wait for the 15-minute token to expire. Set `MASMS_CONSOLE_APP_URL` for console 
 
 Nobody changes their own roles or closes their own account, and the school owner always stays
 director.
+
+## Home dashboards (portal)
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET | `/api/v1/portal/home` | Any school user: one call that fills the home screen |
+
+The answer holds the cards that fit the person, and `null` for the rest:
+
+- `family` (parents and students): each child's class, today's register mark, term attendance
+  rate and days absent, fees still due, latest report card, today's bus and whether the child is
+  away on an exeat.
+- `teaching` (teachers): the classes they teach or lead, whether today's register is taken and
+  how many score sheets are still drafts.
+- `finance` (`payments:view`, so bursars and leaders, not families): billed, paid and outstanding
+  for the term, overdue invoices, money collected today and this term, payment proofs waiting
+  and online payments needing review.
+- `school` (`dashboards:view_strategic`): students on roll, registers taken today, attendance
+  today by status and staff check-ins. Heads of a section see their section only.
+
+It is cached for 30 seconds per person, so a refresh storm does not hit the database.
+
