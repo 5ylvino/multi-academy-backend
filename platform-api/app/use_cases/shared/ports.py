@@ -13,6 +13,7 @@ from app.domain.academics.repositories import AcademicsRepository, SectionReposi
 from app.domain.assessment.repositories import AssessmentRepository
 from app.domain.attendance.repositories import AttendanceRepository
 from app.domain.communication.repositories import CommunicationRepository
+from app.domain.documents.repositories import DocumentRepository
 from app.domain.finance.repositories import (
     FinanceRepository,
     OnlinePaymentRepository,
@@ -334,6 +335,9 @@ class UnitOfWork(Protocol):
 
     @property
     def portal(self) -> PortalRepository: ...
+
+    @property
+    def documents(self) -> DocumentRepository: ...
 
     @property
     def sections(self) -> SectionRepository: ...

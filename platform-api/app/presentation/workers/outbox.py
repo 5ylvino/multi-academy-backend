@@ -1,7 +1,8 @@
 """Outbox worker: ``python -m app.presentation.workers.outbox``.
 
-Also reconciles pending online payments every five minutes, and runs platform billing every
-fifteen minutes (every step of it is safe to run on several replicas at once).
+Also reconciles pending online payments every five minutes, deletes expired PDF files hourly,
+and runs platform billing every fifteen minutes (every step of it is safe to run on several
+replicas at once).
 
 Run as many replicas as needed; each claims different rows. Stops cleanly on SIGTERM.
 """
@@ -54,6 +55,12 @@ async def run() -> None:
                 purged = await container.outbox.purge_dispatched()
                 _log.info("outbox_worker.purged", rows=purged)
                 last_purge = loop.time()
+                try:
+                    files = await container.use_cases.documents.purge_expired()
+                    if files:
+                        _log.info("documents.purged", files=files)
+                except Exception:
+                    _log.exception("documents.purge_failed")
             if loop.time() - last_reconcile > RECONCILE_EVERY_SECONDS:
                 last_reconcile = loop.time()
                 try:

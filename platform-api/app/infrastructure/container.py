@@ -20,6 +20,7 @@ from app.domain.identity.user import LoginPolicy
 from app.infrastructure.cache.redis_cache import RedisCache, RedisRateLimiter, create_redis
 from app.infrastructure.clock import SystemClock
 from app.infrastructure.config.settings import Environment, Settings
+from app.infrastructure.documents.pdf import ReportLabRenderer
 from app.infrastructure.messaging.outbox_relay import Handler, OutboxRelay
 from app.infrastructure.persistence.sqlalchemy.engine import create_engine, create_session_factory
 from app.infrastructure.persistence.sqlalchemy.unit_of_work import SqlAlchemyUnitOfWorkFactory
@@ -44,6 +45,9 @@ from app.use_cases.audit.trail import AuditTrail
 from app.use_cases.communication.alerts import SendUrgentAnnouncement
 from app.use_cases.communication.announcements import Announcements
 from app.use_cases.communication.conversations import Conversations
+from app.use_cases.documents.letterhead import Letterheads
+from app.use_cases.documents.rendering import RenderDocument
+from app.use_cases.documents.service import Documents
 from app.use_cases.finance.billing import Billing
 from app.use_cases.finance.catalog import FinanceCatalog
 from app.use_cases.finance.online import OnlinePayments
@@ -174,6 +178,8 @@ class UseCases:
     revocations: SessionRevocations
     school_user_lifecycle: SchoolUserLifecycle
     dashboards: Dashboards
+    documents: Documents
+    letterheads: Letterheads
     find_platform_user_id: FindPlatformUserId
     student_registers: StudentRegisters
     staff_attendance: StaffAttendance
@@ -531,6 +537,16 @@ def build_container(
             secret_hasher=secret_hasher,
         ),
         dashboards=Dashboards(uow_factory=uow, cache=cache, clock=clock, school_time=school_time),
+        documents=Documents(
+            uow_factory=uow,
+            clock=clock,
+            store=object_store,
+            limiter=limiter,
+            results=Results(uow_factory=uow, clock=clock),
+            statements=Statements(uow_factory=uow),
+            payments=Payments(uow_factory=uow, clock=clock, school_time=school_time),
+        ),
+        letterheads=Letterheads(uow_factory=uow, clock=clock, store=object_store),
         find_platform_user_id=FindPlatformUserId(uow_factory=uow),
         student_registers=StudentRegisters(uow_factory=uow, clock=clock, school_time=school_time),
         staff_attendance=StaffAttendance(
@@ -624,6 +640,11 @@ def build_container(
     ]
     handlers["assessment.results_released"] = [
         SendReportCardEmails(email=email, uow_factory=uow, school_app_url=settings.school_app_url)
+    ]
+    handlers["documents.requested"] = [
+        RenderDocument(
+            uow_factory=uow, clock=clock, store=object_store, renderer=ReportLabRenderer()
+        )
     ]
     outbox = OutboxRelay(session_factory, handlers)
     return Container(

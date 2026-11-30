@@ -77,6 +77,13 @@ ACTIONS: MappingProxyType[str, ActionInfo] = MappingProxyType(
         "identity.guardian_linked": ActionInfo("Linked a parent to a student", _P),
         "identity.guardian_unlinked": ActionInfo("Removed a parent from a student", _P),
         "platform_user.created": ActionInfo("Added an owner-console user", _PL),
+        # Documents
+        "documents.requested": ActionInfo(
+            "Asked for a PDF (report card, statement or receipt)", _SC
+        ),
+        "documents.letterhead_updated": ActionInfo("Changed the school letterhead", _SC),
+        "documents.crest_changed": ActionInfo("Uploaded the school crest", _SC),
+        "documents.crest_removed": ActionInfo("Removed the school crest", _SC),
         # Academics
         "academics.session_created": ActionInfo("Created an academic session", _A),
         "academics.term_added": ActionInfo("Added a term", _A),

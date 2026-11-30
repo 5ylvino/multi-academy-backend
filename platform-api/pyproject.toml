@@ -23,6 +23,7 @@ dependencies = [
   "aiosmtplib>=3.0",
   "python-multipart>=0.0.34",
   "httpx>=0.29.0",
+  "reportlab>=4.2",
 ]
 
 [dependency-groups]
@@ -34,6 +35,8 @@ dev = [
   "ruff>=0.8",
   "mypy>=1.13",
   "import-linter>=2.1",
+  "pypdf>=5.1",
+  "types-reportlab>=5.1.0.20261122",
 ]
 
 [build-system]
@@ -140,4 +143,6 @@ modules = [
   "app.domain.safeguarding",
   "app.domain.operations",
   "app.domain.assessment",
+  "app.domain.documents",
+  "app.domain.portal",
 ]

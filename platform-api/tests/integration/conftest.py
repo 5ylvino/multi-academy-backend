@@ -164,6 +164,7 @@ def mailbox(container: Container) -> Mailbox:
                 "safeguarding.urgent_concern",
                 "operations.clinic_visit_closed",
                 "assessment.results_released",
+                "documents.requested",
             )
         },
     )

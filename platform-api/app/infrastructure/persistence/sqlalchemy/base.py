@@ -26,6 +26,8 @@ TENANT_SCOPED_TABLES: tuple[str, ...] = (
     "user_invites",
     "school_guardian_links",
     "school_mfa_factors",
+    "documents",
+    "school_letterheads",
     "academic_sessions",
     "academic_terms",
     "academic_classes",

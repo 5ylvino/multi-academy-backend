@@ -571,3 +571,23 @@ The answer holds the cards that fit the person, and `null` for the rest:
 
 It is cached for 30 seconds per person, so a refresh storm does not hit the database.
 
+## PDF documents and the letterhead
+
+| Method | Path | Who |
+| --- | --- | --- |
+| POST | `/api/v1/documents/report-cards` | `{term_id, student_id}`: families once released; the class teacher and leaders any time (stamped PREVIEW before release) |
+| POST | `/api/v1/documents/fee-statements` | `{student_id}`: the same people who may see the statement |
+| POST | `/api/v1/documents/receipts` | `{payment_id}`: the same people who may see the payment |
+| GET | `/api/v1/documents/{id}` | The person who asked: `status` is `pending`, `ready` or `failed` |
+| GET | `/api/v1/documents/{id}/file` | The person who asked: the PDF, as a download (409 `document_not_ready` until made) |
+| GET, PUT | `/api/v1/letterhead` | `organization:view` / `organization:update`: address, phone, email, website, motto |
+| GET, PUT, DELETE | `/api/v1/letterhead/crest` | PNG or JPEG up to 1 MB, checked from the file's own bytes |
+
+Asking for a PDF answers 202 at once. The worker lays it out and stores it, usually within a
+second or two; the app polls until `ready`. The data is taken when the PDF is asked for, through
+the same checks as the screen it comes from, so a PDF never shows more than the person could
+already see. Asking again for the same content returns the same file. Files are kept for a week,
+then the worker deletes them. Each request is in the audit trail; 30 requests per person per 10
+minutes. DejaVu Sans is embedded, so Yoruba, Igbo and Hausa letters and the naira sign print
+correctly.
+

@@ -77,6 +77,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `ae80f3c` | Parent-to-child links, optional online payments (off by default), proof-of-payment upload with bursar review, object storage (local + S3/Neon), request body size limit |
 | `6678788` | Refactor: code moved from `src/masms/` to `platform-api/app/` |
 | `ce575ff` | Online payments with Paystack: school connects its own account (keys checked, secret encrypted), parents pay for linked children, credited only after Paystack confirms (webhook, return or reconciliation), every path idempotent; outage, late payment, wrong currency and disconnect handled; switchable provider port |
+| (this commit) | PDF documents: report cards (preview stamp before release), fee statements and payment receipts made by the worker from a snapshot taken through the same visibility checks as the screens, deduplicated per person, kept a week then purged, downloadable only by the person who asked, every request audited; school letterhead (address, contacts, motto) and crest printed on every page; DejaVu Sans embedded for Nigerian names and the naira sign |
 | `bcb0480` | Home dashboards: `GET /api/v1/portal/home` returns the cards that fit each person in one call, cached 30 seconds: children (class, today's mark, term attendance, fees due, latest report card, bus, exeat) for parents and students, classes and draft score sheets for teachers, term fee totals and money collected for finance staff, and roll, registers and attendance for leaders (section heads see their section only) |
 | `a1761ee` | Account security: two-step verification for school users (required for director, school admin, bursar and IT admin at sign-in, email verification and invite acceptance; optional for everyone else; reset by an admin), forgotten-password links for both realms (single use, 30 minutes, newest only, no account probing), change password, signed-in devices with sign-out of one or all others, revoked sessions refused at once through a Redis deny list, and school account care (change name, roles, capabilities and sections, close and reopen accounts, resend invites); role changes sign the person out |
 | `d8b160c` | Sections: the staff check-in register and the list of sent announcements show section leaders only their own section |
@@ -127,8 +128,10 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
     per-section roles, per-section features; RLS; backfill from each school's levels)
 21. `0021` school MFA factors (encrypted authenticator seeds and recovery code hashes per
     school user; RLS)
+22. `0022` documents (PDF requests with their snapshot, status and stored file; RLS) and school
+    letterheads (address, contacts, motto, crest; RLS)
 
-**Quality at last run:** 507 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 528 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -139,9 +142,9 @@ session). Build it once locally: `docker compose up --build`.
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:
 
-1. **Phase 3 remainder:** reports (PDF report cards, fee statements and receipts as background jobs), CBT exams
-   and question banks, timetable, school calendar, lesson notes, end-of-session promotion,
-   library and consent slips. Account security, school MFA and the home dashboards are done.
+1. **Phase 3 remainder:** CBT exams and question banks, timetable, school calendar, lesson
+   notes, end-of-session promotion, library and consent slips. Account security, school MFA, the home dashboards and PDF
+   documents are done.
 2. Hardening pass: console tables to their own schema and DB role.
 3. **Phase 4** (growth): tutoring, intelligence (AI). AI tutor requirements from the owner
    (27 Nov 2026), see section 8.
@@ -171,9 +174,8 @@ Follow-ups noted:
 - Boarding: a worker alert to the warden and guardians when a boarder becomes overdue, nightly
   roll-call records, matching hostel type to the student's sex once the profile holds it,
   boarding fees billed from the allocation.
-- Results: a printable PDF report card with the school's crest and signatures; affective and
-  psychomotor ratings (punctuality, neatness, sports) on the card; end-of-session promotion
-  from the third term's results; a check that report card emails aren't sent twice if a send
+- Results: affective and psychomotor ratings (punctuality, neatness, sports) on the card;
+  end-of-session promotion from the third term's results; a check that report card emails aren't sent twice if a send
   fails part way.
 - Communication: web push and SMS for urgent alerts (email only today); attachments on
   messages; read receipts per person for urgent alerts in the console.
@@ -253,6 +255,9 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | The owner picks per role whether service staff work per section | Small schools share one bursar or nurse; large ones run each section apart. Both are normal in Nigeria |
 | Features switched per section, checked in the use case | Nursery, primary and secondary run different activities; the server refuses a switched-off feature, not only the app |
 | Teachers see only the clinic alert, not the record | Least privilege for health data: a teacher needs to know about the peanut allergy, not the diagnosis history |
+| PDFs are made by the worker from a snapshot taken at request time | The request runs the screen's own visibility checks, so a PDF can never show more than the screen; rendering is CPU work that must not slow the API |
+| Only the person who asked can open a PDF, and copies expire after a week | A PDF holds grades or money; short-lived per-person copies limit what leaks if a link or id is shared |
+| DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 
 ## 7. Conventions
 
