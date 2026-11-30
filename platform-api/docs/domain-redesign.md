@@ -1,7 +1,11 @@
 # Domain redesign: our own model, not the old system's
 
 Status: accepted 30 Nov 2026. Owner's direction: "use what you recommend, not trying to align with
-the old version", to a US production standard, every feature working end to end.
+the old version", every feature working end to end. "US standard" means the quality of the
+software (engineering, security, reliability, UX), not a US school model: the customers are
+Nigerian schools, so the domain fits Nigerian schooling (Nursery, Primary, JSS, SSS, three terms,
+CA and exam, WAEC/NECO/JAMB) and stays configurable for British- and American-curriculum
+schools in Nigeria.
 
 The rule from now on: **the domain and schema are designed on merit. The legacy importer maps old
 data into this model and never shapes it.** No column, enum, default, API field or rule exists
