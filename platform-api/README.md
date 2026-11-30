@@ -371,6 +371,25 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
 - `/api/v1/bootstrap` returns the sections, `whole_school` and `my_section_ids` so the app shows
   each person their own part of the school.
 
+## Subjects, electives and combinations
+
+- A subject is **core** (every student in a class takes it) or **elective** (only students who
+  choose it). `PATCH /academics/subjects/{id}` renames a subject or switches it.
+- A **combination** (`/academics/combinations`) is a named set of elective subject codes, such as
+  Science: PHY, CHE, BIO, FMA. Codes, not ids, so one combination serves SS 1 to SS 3; each class
+  gets the electives it offers with those codes. Names are unique; combinations are retired, not
+  deleted.
+- `PUT /academics/classes/{id}/subject-choices` sets one or many students' electives for the
+  current session: a combination plus any extra electives. `GET` shows each student's choices.
+- Choices drive the rest: score sheets list only the students taking the subject
+  (`not_taking_subject` otherwise), CBT exams on an elective are shown to, opened by and notified
+  to its takers only, and promotion re-applies a student's combination to the next class.
+- Timetables: periods of different electives may run at the same time in one class (an elective
+  block); a core period never overlaps them. A student's own week shows only their electives.
+  A period may carry a `meeting_url` for a remote lesson: https links to Zoom, Google Meet,
+  Microsoft Teams, Jitsi or Whereby only (`meeting_link_not_allowed`), so a timetable can't be
+  used to spread other links.
+
 ## Assessment and the gradebook
 
 - Each school level (nursery, primary, secondary) has a scheme: the parts of a subject's term

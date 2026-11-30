@@ -22,6 +22,7 @@ from app.presentation.http.v1.academics.schemas import (
     SubjectResponse,
     TermResponse,
     UpdateClassRequest,
+    UpdateSubjectRequest,
 )
 from app.presentation.http.v1.schemas import LEVEL_PATTERN
 from app.use_cases.academics.structure import CreateClassCommand
@@ -173,6 +174,21 @@ async def create_subject(
         code=body.code,
         grade_level=body.grade_level,
         description=body.description,
+        elective=body.elective,
+    )
+    return SubjectResponse.model_validate(view)
+
+
+@router.patch("/subjects/{subject_id}", response_model=SubjectResponse)
+async def update_subject(
+    subject_id: UUID, body: UpdateSubjectRequest, principal: SchoolPrincipal, uc: UseCasesDep
+) -> SubjectResponse:
+    view = await uc.classes_and_subjects.update_subject(
+        principal,
+        subject_id,
+        name=body.name,
+        description=body.description,
+        elective=body.elective,
     )
     return SubjectResponse.model_validate(view)
 

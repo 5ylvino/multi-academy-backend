@@ -8,6 +8,7 @@ from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.academics.combinations import Combination
 from app.domain.academics.promotion import Outcome, Promotion
 from app.domain.academics.structure import (
     AcademicSession,
@@ -20,9 +21,12 @@ from app.domain.academics.structure import (
 from app.infrastructure.persistence.models.academics import (
     AcademicSessionRow,
     ClassSubjectRow,
+    CombinationRow,
     EnrolmentRow,
     PromotionRow,
     SchoolClassRow,
+    StudentCombinationRow,
+    SubjectChoiceRow,
     SubjectRow,
     TermRow,
 )
@@ -62,7 +66,20 @@ def _subject(r: SubjectRow) -> Subject:
         code=r.code,
         grade_level=r.grade_level,
         description=r.description,
+        elective=r.elective,
         active=r.active,
+    )
+
+
+def _combination(r: CombinationRow) -> Combination:
+    return Combination(
+        id=r.id,
+        tenant_id=r.tenant_id,
+        name=r.name,
+        description=r.description,
+        subject_codes=frozenset(r.subject_codes),
+        active=r.active,
+        created_at=r.created_at,
     )
 
 
@@ -304,6 +321,7 @@ class SqlAcademicsRepository:
                 code=subject.code,
                 grade_level=subject.grade_level,
                 description=subject.description,
+                elective=subject.elective,
                 active=subject.active,
             )
         )
@@ -331,6 +349,152 @@ class SqlAcademicsRepository:
                 )
             )
         )
+
+    async def save_subject(self, subject: Subject) -> None:
+        await self._s.execute(
+            update(SubjectRow)
+            .where(SubjectRow.tenant_id == self._tid, SubjectRow.id == subject.id)
+            .values(
+                name=subject.name,
+                description=subject.description,
+                elective=subject.elective,
+                active=subject.active,
+            )
+        )
+
+    async def elective_codes(self) -> set[str]:
+        rows = await self._s.scalars(
+            select(SubjectRow.code)
+            .where(SubjectRow.tenant_id == self._tid, SubjectRow.elective, SubjectRow.active)
+            .distinct()
+        )
+        return set(rows)
+
+    # combinations and elective choices
+    async def list_combinations(self, *, include_inactive: bool) -> list[Combination]:
+        stmt = select(CombinationRow).where(CombinationRow.tenant_id == self._tid)
+        if not include_inactive:
+            stmt = stmt.where(CombinationRow.active)
+        return [_combination(r) for r in await self._s.scalars(stmt.order_by(CombinationRow.name))]
+
+    async def get_combination(self, combination_id: UUID) -> Combination | None:
+        row = await self._s.get(CombinationRow, (self._tid, combination_id))
+        return _combination(row) if row else None
+
+    async def combination_name_taken(self, name: str, *, other_than: UUID | None) -> bool:
+        stmt = select(
+            exists().where(
+                CombinationRow.tenant_id == self._tid,
+                func.lower(CombinationRow.name) == name.lower(),
+                *([CombinationRow.id != other_than] if other_than else []),
+            )
+        )
+        return bool(await self._s.scalar(stmt))
+
+    async def count_combinations(self) -> int:
+        return int(
+            await self._s.scalar(select(func.count()).where(CombinationRow.tenant_id == self._tid))
+            or 0
+        )
+
+    async def add_combination(self, combination: Combination) -> None:
+        self._s.add(
+            CombinationRow(
+                tenant_id=combination.tenant_id,
+                id=combination.id,
+                name=combination.name,
+                description=combination.description,
+                subject_codes=sorted(combination.subject_codes),
+                active=combination.active,
+                created_at=combination.created_at,
+            )
+        )
+        await self._s.flush()
+
+    async def save_combination(self, combination: Combination) -> None:
+        await self._s.execute(
+            update(CombinationRow)
+            .where(CombinationRow.tenant_id == self._tid, CombinationRow.id == combination.id)
+            .values(
+                name=combination.name,
+                description=combination.description,
+                subject_codes=sorted(combination.subject_codes),
+                active=combination.active,
+            )
+        )
+
+    async def choices(
+        self, session_id: UUID, student_ids: set[UUID]
+    ) -> dict[UUID, tuple[UUID | None, set[UUID]]]:
+        if not student_ids:
+            return {}
+        found: dict[UUID, tuple[UUID | None, set[UUID]]] = {}
+        combos = await self._s.execute(
+            select(StudentCombinationRow.student_id, StudentCombinationRow.combination_id).where(
+                StudentCombinationRow.tenant_id == self._tid,
+                StudentCombinationRow.session_id == session_id,
+                StudentCombinationRow.student_id.in_(student_ids),
+            )
+        )
+        for student_id, combination_id in combos.all():
+            found[student_id] = (combination_id, set())
+        picks = await self._s.execute(
+            select(SubjectChoiceRow.student_id, SubjectChoiceRow.subject_id).where(
+                SubjectChoiceRow.tenant_id == self._tid,
+                SubjectChoiceRow.session_id == session_id,
+                SubjectChoiceRow.student_id.in_(student_ids),
+            )
+        )
+        for student_id, subject_id in picks.all():
+            found.setdefault(student_id, (None, set()))[1].add(subject_id)
+        return found
+
+    async def choosers(self, session_id: UUID, subject_id: UUID) -> set[UUID]:
+        rows = await self._s.scalars(
+            select(SubjectChoiceRow.student_id).where(
+                SubjectChoiceRow.tenant_id == self._tid,
+                SubjectChoiceRow.session_id == session_id,
+                SubjectChoiceRow.subject_id == subject_id,
+            )
+        )
+        return set(rows)
+
+    async def replace_choices(
+        self,
+        session_id: UUID,
+        student_id: UUID,
+        *,
+        combination_id: UUID | None,
+        subject_ids: set[UUID],
+    ) -> None:
+        tid = self._tid
+        for table in (StudentCombinationRow, SubjectChoiceRow):
+            await self._s.execute(
+                delete(table).where(
+                    table.tenant_id == tid,
+                    table.session_id == session_id,
+                    table.student_id == student_id,
+                )
+            )
+        if combination_id is not None:
+            self._s.add(
+                StudentCombinationRow(
+                    tenant_id=tid,
+                    session_id=session_id,
+                    student_id=student_id,
+                    combination_id=combination_id,
+                )
+            )
+        for subject_id in subject_ids:
+            self._s.add(
+                SubjectChoiceRow(
+                    tenant_id=tid,
+                    session_id=session_id,
+                    student_id=student_id,
+                    subject_id=subject_id,
+                )
+            )
+        await self._s.flush()
 
     async def link_subject(self, class_id: UUID, subject_id: UUID, teacher_id: UUID | None) -> None:
         stmt = insert(ClassSubjectRow).values(

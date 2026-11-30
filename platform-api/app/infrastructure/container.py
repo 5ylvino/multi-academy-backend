@@ -38,6 +38,7 @@ from app.infrastructure.security.secrets import CryptoSecretGenerator, HmacSecre
 from app.infrastructure.security.tokens import JwtTokenService, generate_private_key_pem
 from app.infrastructure.storage.local import LocalObjectStore
 from app.infrastructure.storage.s3 import S3ObjectStore
+from app.use_cases.academics.choices import SubjectChoices
 from app.use_cases.academics.grade_levels import GradeLevels
 from app.use_cases.academics.promotion import Promotions
 from app.use_cases.academics.sections import Sections
@@ -185,6 +186,7 @@ class UseCases:
     enrolments: Enrolments
     sections: Sections
     grade_levels: GradeLevels
+    subject_choices: SubjectChoices
     verify_mfa: VerifyMfaSignIn
     start_mfa_enrolment: StartMfaEnrolment
     confirm_mfa_enrolment: ConfirmMfaEnrolment
@@ -589,6 +591,7 @@ def build_container(
         enrolments=Enrolments(uow_factory=uow, clock=clock),
         sections=Sections(uow_factory=uow, clock=clock),
         grade_levels=GradeLevels(uow_factory=uow, clock=clock),
+        subject_choices=SubjectChoices(uow_factory=uow, clock=clock),
         verify_mfa=mfa_use_case(VerifyMfaSignIn),
         start_mfa_enrolment=mfa_use_case(StartMfaEnrolment),
         confirm_mfa_enrolment=mfa_use_case(ConfirmMfaEnrolment),

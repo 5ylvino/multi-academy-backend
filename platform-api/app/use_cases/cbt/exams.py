@@ -26,6 +26,7 @@ from app.domain.identity.roles import Realm
 from app.domain.shared.errors import NotFound, PermissionDenied, ValidationFailed
 from app.domain.shared.ids import new_id
 from app.domain.shared.value_objects import Page
+from app.use_cases.academics.choices import takers
 from app.use_cases.academics.sections import require_feature, scope_of
 from app.use_cases.cbt.common import (
     MANAGE,
@@ -494,9 +495,13 @@ class CbtExams:
             session_id = await session_for(uow, exam)
             roster: dict[UUID, UUID] = {}
             if session_id is not None:
+                subject = await uow.academics.get_subject(exam.subject_id)
                 for cls in await exam_classes(uow, exam):
-                    for e in await uow.academics.roster(cls.id, session_id):
-                        roster.setdefault(e.student_id, cls.id)
+                    in_class = {
+                        e.student_id for e in await uow.academics.roster(cls.id, session_id)
+                    }
+                    for student_id in sorted(await takers(uow, subject, in_class, session_id)):
+                        roster.setdefault(student_id, cls.id)
             attempts = await uow.cbt.attempts_for_exam(exam.id)
             items = await uow.cbt.items(exam.id)
             by_student: dict[UUID, list[Attempt]] = {}
@@ -633,6 +638,9 @@ class CbtExams:
         students: set[UUID] = set()
         for class_id in exam.class_ids:
             students |= {e.student_id for e in await uow.academics.roster(class_id, session_id)}
+        students = await takers(
+            uow, await uow.academics.get_subject(exam.subject_id), students, session_id
+        )
         tenant = await uow.tenants.get(exam.tenant_id)
         zone = ZoneInfo(tenant.timezone if tenant else "Africa/Lagos")
         when = exam.opens_at.astimezone(zone).strftime("%d %b %Y, %H:%M")

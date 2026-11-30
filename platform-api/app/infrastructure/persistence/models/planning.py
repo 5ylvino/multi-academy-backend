@@ -44,6 +44,8 @@ class PeriodRow(Base):
     teacher_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     label: Mapped[str | None] = mapped_column(String(60))
     room: Mapped[str | None] = mapped_column(String(40))
+    parallel: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    meeting_url: Mapped[str | None] = mapped_column(String(500))
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -71,6 +73,10 @@ class PeriodRow(Base):
             ondelete="SET NULL (teacher_id)",
         ),
         CheckConstraint("day BETWEEN 1 AND 7", name="day_range"),
+        CheckConstraint("NOT parallel OR subject_id IS NOT NULL", name="parallel_needs_subject"),
+        CheckConstraint(
+            "meeting_url IS NULL OR meeting_url LIKE 'https://%'", name="meeting_url_https"
+        ),
         CheckConstraint(
             "start_minute >= 0 AND end_minute <= 1440 AND end_minute > start_minute",
             name="time_order",

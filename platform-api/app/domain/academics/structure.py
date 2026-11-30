@@ -188,6 +188,9 @@ class Subject(Entity):
     code: str
     grade_level: str
     description: str = ""
+    #: An elective is taken only by the students who choose it (directly or through a subject
+    #: combination). Every student in a class takes the class's core subjects.
+    elective: bool = False
     active: bool = True
 
     @classmethod
@@ -199,6 +202,7 @@ class Subject(Entity):
         code: str,
         grade_level: str,
         description: str = "",
+        elective: bool = False,
     ) -> Subject:
         return cls(
             id=new_id(),
@@ -207,7 +211,16 @@ class Subject(Entity):
             code=normalise_code(code),
             grade_level=grade_level,
             description=description.strip()[:2000],
+            elective=elective,
         )
+
+    def update(self, *, name: str | None, description: str | None, elective: bool | None) -> None:
+        if name is not None:
+            self.name = _name(name)
+        if description is not None:
+            self.description = description.strip()[:2000]
+        if elective is not None:
+            self.elective = elective
 
 
 class EnrolmentStatus(StrEnum):

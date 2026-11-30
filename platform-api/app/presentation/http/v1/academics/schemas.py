@@ -79,6 +79,16 @@ class CreateSubjectRequest(ApiModel):
     code: str = Field(min_length=1, max_length=32)
     grade_level: LevelCode
     description: str = Field(default="", max_length=2000)
+    elective: bool = Field(
+        default=False,
+        description="true: only students who choose it take it (directly or by combination).",
+    )
+
+
+class UpdateSubjectRequest(ApiModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    elective: bool | None = None
 
 
 class SubjectResponse(ApiModel):
@@ -88,6 +98,7 @@ class SubjectResponse(ApiModel):
     grade_level: str
     description: str
     active: bool
+    elective: bool
 
 
 class LinkSubjectRequest(ApiModel):

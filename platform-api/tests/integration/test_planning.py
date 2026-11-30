@@ -355,6 +355,27 @@ async def test_end_of_session_promotion(
     assert nxt.status_code == 201, nxt.text
     now_s, next_s = sc["session_id"], nxt.json()["id"]
     p4 = await _class(client, sc, "P4", level="p4", capacity=1)
+    # Ada follows the Arts combination; P4 offers Literature, so she takes it there next session.
+    lit = await client.post(
+        f"{ACA}/subjects",
+        headers=bearer(d),
+        json={"name": "Literature", "code": "LIT", "grade_level": "p4", "elective": True},
+    )
+    assert lit.status_code == 201, lit.text
+    linked = await client.put(
+        f"{ACA}/classes/{p4}/subjects/{lit.json()['id']}", headers=bearer(d), json={}
+    )
+    assert linked.status_code == 200, linked.text
+    arts = await client.post(
+        f"{ACA}/combinations", headers=bearer(d), json={"name": "Arts", "subject_codes": ["LIT"]}
+    )
+    assert arts.status_code == 201, arts.text
+    chose = await client.put(
+        f"{ACA}/classes/{p3}/subject-choices",
+        headers=bearer(d),
+        json={"student_ids": [ada], "combination_id": arts.json()["id"]},
+    )
+    assert chose.status_code == 200, chose.text
 
     sheet = await client.get(
         f"{PRO}/classes/{p3}",
@@ -444,6 +465,26 @@ async def test_end_of_session_promotion(
         await conn.close()
     active = {(r["who"], r["cls"]) for r in rows_db if r["status"] == "active"}
     assert active == {(ada, p4)}
+    conn = await asyncpg.connect(owner_dsn)
+    try:
+        async with conn.transaction():
+            await conn.execute("SET LOCAL app.rls_bypass = 'on'")
+            carried = await conn.fetch(
+                "SELECT subject_id::text AS s FROM academic_subject_choices "
+                "WHERE session_id = $1 AND student_id = $2",
+                next_s,
+                ada,
+            )
+            combo = await conn.fetchval(
+                "SELECT combination_id::text FROM academic_student_combinations "
+                "WHERE session_id = $1 AND student_id = $2",
+                next_s,
+                ada,
+            )
+    finally:
+        await conn.close()
+    assert [r["s"] for r in carried] == [lit.json()["id"]]
+    assert combo == arts.json()["id"]
     assert {r["status"] for r in rows_db if r["who"] == bola} == {"withdrawn"}
 
     again = await client.get(

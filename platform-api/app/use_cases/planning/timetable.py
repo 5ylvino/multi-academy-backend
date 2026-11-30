@@ -17,7 +17,7 @@ from app.domain.shared.errors import Conflict, NotFound, ValidationFailed
 from app.use_cases.academics.sections import scope_for, scope_of
 from app.use_cases.planning.common import (
     TEACHING_ROLES,
-    child_class,
+    child_and_class,
     class_of,
     family_classes,
     is_family,
@@ -40,6 +40,7 @@ class PeriodInput:
     teacher_id: UUID | None = None
     label: str | None = None
     room: str | None = None
+    meeting_url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +58,8 @@ class PeriodView:
     room: str | None
     class_id: UUID | None = None
     class_name: str | None = None
+    elective: bool = False
+    meeting_url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +97,8 @@ async def _views(uow: UnitOfWork, items: list[tuple[UUID | None, Period]]) -> li
                 room=p.room,
                 class_id=class_id,
                 class_name=cls.name if cls else None,
+                elective=p.parallel,
+                meeting_url=p.meeting_url,
             )
         )
     return out
@@ -166,6 +171,11 @@ class Timetables:
         self, uow: UnitOfWork, cls: SchoolClass, periods: list[PeriodInput]
     ) -> list[Period]:
         teachers = await uow.academics.class_subject_teachers(cls.id)
+        electives = {
+            s.id
+            for s in [await uow.academics.get_subject(i) for i in cls.subject_ids]
+            if s is not None and s.elective
+        }
         checked: set[UUID] = set()
         week = []
         for i, item in enumerate(periods):
@@ -190,6 +200,8 @@ class Timetables:
                     teacher_id=teacher_id,
                     label=item.label,
                     room=item.room,
+                    parallel=item.subject_id in electives,
+                    meeting_url=item.meeting_url,
                 )
             )
         return week
@@ -239,9 +251,11 @@ class Timetables:
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id), read_only=True) as uow:
             term = await term_or_current(uow, term_id)
             if is_family(actor):
-                class_id = await child_class(uow, actor, term.session_id, student_id)
+                who, class_id = await child_and_class(uow, actor, term.session_id, student_id)
                 cls = await class_of(uow, class_id)
-                week = await uow.planning.class_week(cls.id, term.id)
+                week = await self._own_periods(
+                    uow, await uow.planning.class_week(cls.id, term.id), who, term.session_id
+                )
                 return TimetableView(
                     term_id=term.id,
                     class_id=cls.id,
@@ -261,6 +275,15 @@ class Timetables:
                 teacher_id=actor.user_id,
                 periods=await _views(uow, [(c, p) for c, p in taught]),
             )
+
+    @staticmethod
+    async def _own_periods(
+        uow: UnitOfWork, week: list[Period], student_id: UUID, session_id: UUID
+    ) -> list[Period]:
+        """A student's own week: core periods, and only the electives they chose."""
+        found = await uow.academics.choices(session_id, {student_id})
+        chosen = found.get(student_id, (None, set()))[1]
+        return [p for p in week if not p.parallel or p.subject_id in chosen]
 
 
 __all__ = ["MANAGE", "READ", "PeriodInput", "PeriodView", "TimetableView", "Timetables"]

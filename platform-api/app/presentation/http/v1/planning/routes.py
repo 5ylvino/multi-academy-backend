@@ -43,6 +43,11 @@ class PeriodRequest(ApiModel):
     )
     label: str | None = Field(default=None, max_length=60, examples=["Break"])
     room: str | None = Field(default=None, max_length=40)
+    meeting_url: str | None = Field(
+        default=None,
+        max_length=500,
+        description="https link to a Zoom, Google Meet, Teams, Jitsi or Whereby meeting.",
+    )
 
 
 class TimetableRequest(ApiModel):
@@ -63,6 +68,8 @@ class PeriodModel(ApiModel):
     room: str | None
     class_id: UUID | None
     class_name: str | None
+    elective: bool = Field(description="Runs beside other electives; only its takers attend.")
+    meeting_url: str | None
 
 
 class TimetableResponse(ApiModel):

@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from app.domain.academics.combinations import Combination
 from app.domain.academics.grade_levels import GradeLevel
 from app.domain.academics.promotion import Promotion
 from app.domain.academics.sections import Section
@@ -56,6 +57,44 @@ class AcademicsRepository(Protocol):
     async def list_subjects(self, *, level: str | None) -> list[Subject]: ...
 
     async def subject_code_exists(self, code: str, level: str) -> bool: ...
+
+    async def save_subject(self, subject: Subject) -> None: ...
+
+    async def elective_codes(self) -> set[str]:
+        """Codes of every active elective subject, across levels."""
+        ...
+
+    # subject combinations and elective choices
+    async def list_combinations(self, *, include_inactive: bool) -> list[Combination]: ...
+
+    async def get_combination(self, combination_id: UUID) -> Combination | None: ...
+
+    async def combination_name_taken(self, name: str, *, other_than: UUID | None) -> bool: ...
+
+    async def count_combinations(self) -> int: ...
+
+    async def add_combination(self, combination: Combination) -> None: ...
+
+    async def save_combination(self, combination: Combination) -> None: ...
+
+    async def choices(
+        self, session_id: UUID, student_ids: set[UUID]
+    ) -> dict[UUID, tuple[UUID | None, set[UUID]]]:
+        """Each student's combination (if any) and chosen electives for the session."""
+        ...
+
+    async def choosers(self, session_id: UUID, subject_id: UUID) -> set[UUID]:
+        """Students who chose the elective this session."""
+        ...
+
+    async def replace_choices(
+        self,
+        session_id: UUID,
+        student_id: UUID,
+        *,
+        combination_id: UUID | None,
+        subject_ids: set[UUID],
+    ) -> None: ...
 
     async def link_subject(
         self, class_id: UUID, subject_id: UUID, teacher_id: UUID | None

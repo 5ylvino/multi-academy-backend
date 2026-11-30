@@ -19,6 +19,7 @@ from app.domain.cbt.attempts import Attempt, AttemptStatus
 from app.domain.cbt.exams import Exam, ExamItem, ExamStatus
 from app.domain.identity.roles import Realm, SchoolRole
 from app.domain.shared.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
+from app.use_cases.academics.choices import takes
 from app.use_cases.academics.sections import require_feature
 from app.use_cases.cbt.common import READ, TAKE, may_oversee
 from app.use_cases.cbt.exams import best_attempt, session_for
@@ -158,7 +159,14 @@ class CbtTaking:
                 cursor=None,
                 limit=100,
             )
-            exams = page.items
+            exams = [
+                e
+                for e in page.items
+                if term is not None
+                and await takes(
+                    uow, await uow.academics.get_subject(e.subject_id), student_id, term.session_id
+                )
+            ]
             attempts = await uow.cbt.attempts_by_student(student_id, {e.id for e in exams})
         mine: dict[UUID, list[Attempt]] = {}
         for a in attempts:
@@ -369,7 +377,11 @@ class CbtTaking:
         class_id = (
             await uow.academics.class_of_student(student_id, session_id) if session_id else None
         )
-        if class_id not in exam.class_ids:
+        if class_id not in exam.class_ids or session_id is None:
+            raise NotFound("Exam not found.")
+        if not await takes(
+            uow, await uow.academics.get_subject(exam.subject_id), student_id, session_id
+        ):
             raise NotFound("Exam not found.")
 
     @staticmethod

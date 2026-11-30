@@ -65,6 +65,13 @@ async def child_class(
     uow: UnitOfWork, actor: Principal, session_id: UUID, student_id: UUID | None
 ) -> UUID:
     """The class of the student a family member asks about: themself, or a linked child."""
+    return (await child_and_class(uow, actor, session_id, student_id))[1]
+
+
+async def child_and_class(
+    uow: UnitOfWork, actor: Principal, session_id: UUID, student_id: UUID | None
+) -> tuple[UUID, UUID]:
+    """The student a family member asks about (themself, or a linked child) and their class."""
     classes = await family_classes(uow, actor, session_id)
     if student_id is None:
         if SchoolRole.STUDENT.value in actor.roles:
@@ -79,4 +86,4 @@ async def child_class(
         ):
             raise NotFound("Not in a class this term.", code="no_class")
         raise PermissionDenied("You can only see your own child's class.")
-    return classes[student_id]
+    return student_id, classes[student_id]

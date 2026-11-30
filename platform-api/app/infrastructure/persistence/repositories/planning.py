@@ -32,6 +32,8 @@ def _period(r: PeriodRow) -> Period:
         teacher_id=r.teacher_id,
         label=r.label,
         room=r.room,
+        parallel=r.parallel,
+        meeting_url=r.meeting_url,
     )
 
 
@@ -156,6 +158,8 @@ class SqlPlanningRepository:
                         "teacher_id": x.teacher_id,
                         "label": x.label,
                         "room": x.room,
+                        "parallel": x.parallel,
+                        "meeting_url": x.meeting_url,
                     }
                     for x in periods
                 ],

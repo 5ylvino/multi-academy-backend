@@ -15,7 +15,7 @@ from app.domain.academics.promotion import (
 )
 from app.domain.planning.calendar import CalendarEvent, EventCategory
 from app.domain.planning.lesson_notes import LessonNote, NoteStatus
-from app.domain.planning.timetable import Period, check_week, hhmm, minutes
+from app.domain.planning.timetable import Period, check_week, hhmm, meeting_link, minutes
 from app.domain.shared.errors import Conflict, ValidationFailed
 
 NOW = datetime(2026, 11, 30, 9, tzinfo=UTC)
@@ -193,3 +193,76 @@ def test_promotion_rules() -> None:
         outcome=Outcome.LEAVE, to_class_id=None, average=None, note="Moved", by=uuid4(), now=NOW
     )
     assert (record.enrolment_id, record.version, record.note) == (None, 2, "Moved")
+
+
+def _p(start: str, end: str, *, subject: object = None, parallel: bool = False) -> Period:
+    return Period.new(
+        day=2,
+        start=start,
+        end=end,
+        subject_id=subject,  # type: ignore[arg-type]
+        teacher_id=None,
+        label=None if subject else "Assembly",
+        room=None,
+        parallel=parallel,
+    )
+
+
+def test_electives_share_a_block_but_not_with_core() -> None:
+    lit, bio, mth = uuid4(), uuid4(), uuid4()
+    check_week(
+        [
+            _p("10:00", "10:40", subject=lit, parallel=True),
+            _p("10:00", "10:40", subject=bio, parallel=True),
+        ]
+    )
+    with pytest.raises(Conflict):
+        check_week(
+            [_p("10:00", "10:40", subject=lit, parallel=True), _p("10:20", "11:00", subject=mth)]
+        )
+    with pytest.raises(Conflict):  # the same elective twice at once
+        check_week(
+            [
+                _p("10:00", "10:40", subject=lit, parallel=True),
+                _p("10:30", "11:00", subject=lit, parallel=True),
+            ]
+        )
+    with pytest.raises(ValidationFailed):
+        _p("10:00", "10:40", parallel=True)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://zoom.us/j/1",
+        "https://us02web.zoom.us/j/1?pwd=x",
+        "https://meet.google.com/abc-defg-hij",
+        "https://teams.microsoft.com/l/meetup-join/x",
+    ],
+)
+def test_meeting_links_allowed(url: str) -> None:
+    assert meeting_link(f"  {url} ") == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://zoom.us/j/1",
+        "https://zoom.us.evil.com/j/1",
+        "https://evilzoom.us/j/1",
+        "https://user:pw@zoom.us/j/1",
+        "https://zoom.us:8443/j/1",
+        "https://zoom.us:99999/j/1",
+        "javascript:alert(1)",
+        "https://zoom.us/j/1 x",
+        "https://zoom.us/" + "a" * 500,
+    ],
+)
+def test_meeting_links_refused(url: str) -> None:
+    with pytest.raises(ValidationFailed):
+        meeting_link(url)
+
+
+def test_blank_meeting_link_is_none() -> None:
+    assert meeting_link("  ") is None
+    assert meeting_link(None) is None

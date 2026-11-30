@@ -2,13 +2,21 @@
 
 Times are minutes after midnight in the school's own time zone, so 8:00 is 480. No two periods of
 a class overlap, and no teacher is in two classes at once; the database enforces both as well.
+
+The one exception is an elective block: periods of *different electives* may run at the same time
+in one class (SS2A takes Literature and Biology together, each student going to the one they chose).
+Such periods are marked ``parallel``. A parallel period never overlaps a core period.
+
+A period may carry a meeting link for a remote lesson. Only links to the well-known meeting
+services are accepted, so a timetable can't be used to spread arbitrary links to students.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import combinations
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from app.domain.shared.errors import Conflict, ValidationFailed
@@ -25,6 +33,43 @@ DAYS = {
     6: "Saturday",
     7: "Sunday",
 }
+
+
+#: Hosts of the meeting services a link may point to. A subdomain of one counts (us02web.zoom.us).
+MEETING_HOSTS = (
+    "zoom.us",
+    "meet.google.com",
+    "teams.microsoft.com",
+    "teams.live.com",
+    "meet.jit.si",
+    "whereby.com",
+)
+MAX_LINK = 500
+
+
+def meeting_link(url: str | None, field: str = "meeting_url") -> str | None:
+    """A cleaned https link to a known meeting service, or None when blank."""
+    value = (url or "").strip()
+    if not value:
+        return None
+    bad = ValidationFailed(
+        "Use an https link from Zoom, Google Meet, Microsoft Teams, Jitsi or Whereby.",
+        details={"field": field},
+        code="meeting_link_not_allowed",
+    )
+    if len(value) > MAX_LINK or any(c.isspace() for c in value):
+        raise bad
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        raise bad from None
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or parts.username or parts.password or port not in (None, 443):
+        raise bad
+    if not any(host == h or host.endswith("." + h) for h in MEETING_HOSTS):
+        raise bad
+    return value
 
 
 def minutes(hhmm: str) -> int:
@@ -48,6 +93,8 @@ class Period:
     teacher_id: UUID | None
     label: str | None
     room: str | None
+    parallel: bool = False
+    meeting_url: str | None = None
 
     @classmethod
     def new(
@@ -60,6 +107,8 @@ class Period:
         teacher_id: UUID | None,
         label: str | None,
         room: str | None,
+        parallel: bool = False,
+        meeting_url: str | None = None,
     ) -> Period:
         if day not in DAYS:
             raise ValidationFailed("Pick a day from 1 (Monday) to 7.", details={"field": "day"})
@@ -79,6 +128,10 @@ class Period:
             raise ValidationFailed(
                 "Only a subject period has a teacher.", details={"field": "teacher_id"}
             )
+        if parallel and subject_id is None:
+            raise ValidationFailed(
+                "Only an elective period can run beside others.", details={"field": "subject_id"}
+            )
         return cls(
             id=new_id(),
             day=day,
@@ -88,6 +141,8 @@ class Period:
             teacher_id=teacher_id,
             label=clean_label,
             room=" ".join((room or "").split())[:40] or None,
+            parallel=parallel,
+            meeting_url=meeting_link(meeting_url),
         )
 
     def overlaps(self, other: Period) -> bool:
@@ -95,16 +150,20 @@ class Period:
 
 
 def check_week(periods: list[Period]) -> None:
-    """No two periods of the same class overlap."""
+    """No two periods of the same class overlap, except different electives in one block."""
     if len(periods) > MAX_PERIODS:
         raise ValidationFailed(
             f"Use at most {MAX_PERIODS} periods a week.", details={"field": "periods"}
         )
     ordered = sorted(periods, key=lambda p: (p.day, p.start))
-    for a, b in pairwise(ordered):
-        if a.overlaps(b):
-            raise Conflict(
-                f"Two periods overlap on {DAYS[a.day]} at {hhmm(b.start)}.",
-                code="periods_overlap",
-                details={"day": a.day, "start": hhmm(b.start)},
-            )
+    for a, b in combinations(ordered, 2):
+        if not a.overlaps(b):
+            continue
+        if a.parallel and b.parallel and a.subject_id != b.subject_id:
+            continue
+        later = max(a.start, b.start)
+        raise Conflict(
+            f"Two periods overlap on {DAYS[a.day]} at {hhmm(later)}.",
+            code="periods_overlap",
+            details={"day": a.day, "start": hhmm(later)},
+        )

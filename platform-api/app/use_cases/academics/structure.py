@@ -120,10 +120,11 @@ class SubjectView:
     grade_level: str
     description: str
     active: bool
+    elective: bool = False
 
     @classmethod
     def of(cls, s: Subject) -> SubjectView:
-        return cls(s.id, s.name, s.code, s.grade_level, s.description, s.active)
+        return cls(s.id, s.name, s.code, s.grade_level, s.description, s.active, s.elective)
 
 
 @dataclass(frozen=True, slots=True)
@@ -394,14 +395,26 @@ class ClassesAndSubjects:
         ]
 
     async def create_subject(
-        self, actor: Principal, *, name: str, code: str, grade_level: str, description: str
+        self,
+        actor: Principal,
+        *,
+        name: str,
+        code: str,
+        grade_level: str,
+        description: str,
+        elective: bool = False,
     ) -> SubjectView:
         actor.require_realm(Realm.SCHOOL)
         actor.require("subjects:create")
         tenant_id = actor.school_tenant_id
         level = _level(grade_level)
         subject = Subject.create(
-            tenant_id=tenant_id, name=name, code=code, grade_level=level, description=description
+            tenant_id=tenant_id,
+            name=name,
+            code=code,
+            grade_level=level,
+            description=description,
+            elective=elective,
         )
         async with self._uow_factory(Scope.tenant(tenant_id)) as uow:
             await _ensure_level_offered(uow, tenant_id, level)
@@ -421,6 +434,45 @@ class ClassesAndSubjects:
                     name=subject.name,
                     code=subject.code,
                     grade_level=subject.grade_level,
+                    elective=subject.elective,
+                )
+            )
+            await uow.commit()
+        return SubjectView.of(subject)
+
+    async def update_subject(
+        self,
+        actor: Principal,
+        subject_id: UUID,
+        *,
+        name: str | None,
+        description: str | None,
+        elective: bool | None,
+    ) -> SubjectView:
+        """Rename a subject, or make it core or elective.
+
+        Making a core subject elective means only students who choose it take it from now on;
+        marks already entered stay on their score sheets.
+        """
+        actor.require_realm(Realm.SCHOOL)
+        actor.require("subjects:update")
+        async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
+            subject = await uow.academics.get_subject(subject_id)
+            if subject is None:
+                raise NotFound("Subject not found.")
+            (await scope_of(uow, actor)).require(subject.grade_level)
+            before = {"name": subject.name, "elective": subject.elective}
+            subject.update(name=name, description=description, elective=elective)
+            await uow.academics.save_subject(subject)
+            uow.audit(
+                audit.by(
+                    actor,
+                    "academics.subject_changed",
+                    target_type="subject",
+                    target_id=subject.id,
+                    code=subject.code,
+                    before=before,
+                    after={"name": subject.name, "elective": subject.elective},
                 )
             )
             await uow.commit()

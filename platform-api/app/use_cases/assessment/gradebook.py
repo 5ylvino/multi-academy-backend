@@ -15,7 +15,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from app.domain.academics.sections import SectionFeature
-from app.domain.academics.structure import SchoolClass, Term
+from app.domain.academics.structure import Enrolment, SchoolClass, Term
 from app.domain.assessment.gradebook import Mark, ScoreSheet, SheetStatus, check_score
 from app.domain.assessment.scheme import Component
 from app.domain.communication.inbox import Notification, NotificationKind
@@ -26,6 +26,7 @@ from app.domain.shared.errors import (
     PermissionDenied,
     ValidationFailed,
 )
+from app.use_cases.academics.choices import takers
 from app.use_cases.academics.sections import require_feature, scope_for, scope_of
 from app.use_cases.assessment.setup import ComponentView, scheme_for
 from app.use_cases.shared import audit
@@ -98,6 +99,17 @@ class Entry:
     student_id: UUID
     component_id: UUID
     score: Decimal | None  # None clears the mark
+
+
+async def sheet_roster(
+    uow: UnitOfWork, cls: SchoolClass, subject_id: UUID, session_id: UUID
+) -> list[Enrolment]:
+    """The class's students who take the subject: everyone for core, choosers for an elective."""
+    roster = await uow.academics.roster(cls.id, session_id)
+    taking = await takers(
+        uow, await uow.academics.get_subject(subject_id), {e.student_id for e in roster}, session_id
+    )
+    return [e for e in roster if e.student_id in taking]
 
 
 class Gradebook:
@@ -199,7 +211,10 @@ class Gradebook:
             sheet = await self._open_sheet(uow, term, cls, subject_id, now)
             sheet.touch(now)
             components = {c.id: c for c in await scheme_for(uow, tenant_id, cls.grade_level)}
-            roster = {e.student_id for e in await uow.academics.roster(cls.id, term.session_id)}
+            in_class = {e.student_id for e in await uow.academics.roster(cls.id, term.session_id)}
+            roster = {
+                e.student_id for e in await sheet_roster(uow, cls, subject_id, term.session_id)
+            }
             exempt = await uow.assessment.exemptions(sheet.id)
             current = {
                 (m.student_id, m.component_id): m.score
@@ -214,11 +229,17 @@ class Gradebook:
                         "That part isn't in this term's scheme.",
                         details={"component_id": str(entry.component_id)},
                     )
-                if entry.student_id not in roster:
+                if entry.student_id not in in_class:
                     raise ValidationFailed(
                         "That student isn't in this class.",
                         details={"student_id": str(entry.student_id)},
                         code="not_in_class",
+                    )
+                if entry.student_id not in roster:
+                    raise ValidationFailed(
+                        "That student didn't choose this elective.",
+                        details={"student_id": str(entry.student_id)},
+                        code="not_taking_subject",
                     )
                 if entry.student_id in exempt:
                     raise ValidationFailed(
@@ -293,9 +314,11 @@ class Gradebook:
             teacher = await uow.academics.subject_teacher(cls.id, subject_id)
             _may_edit(actor, teacher)
             if student_id not in {
-                e.student_id for e in await uow.academics.roster(cls.id, term.session_id)
+                e.student_id for e in await sheet_roster(uow, cls, subject_id, term.session_id)
             }:
-                raise ValidationFailed("That student isn't in this class.", code="not_in_class")
+                raise ValidationFailed(
+                    "That student isn't taking this subject in this class.", code="not_in_class"
+                )
             sheet = await self._open_sheet(uow, term, cls, subject_id, now)
             sheet.touch(now)
             if exempt:
@@ -534,7 +557,7 @@ class Gradebook:
         sheet: ScoreSheet | None,
     ) -> SheetView:
         components = await scheme_for(uow, cls.tenant_id, cls.grade_level)
-        roster = await uow.academics.roster(cls.id, term.session_id)
+        roster = await sheet_roster(uow, cls, subject_id, term.session_id)
         marks = await uow.assessment.marks(sheet.id) if sheet else []
         exempt = await uow.assessment.exemptions(sheet.id) if sheet else set()
         ids = {e.student_id for e in roster} | ({teacher} if teacher else set())
@@ -605,7 +628,7 @@ class Gradebook:
                 components_by_level[level] = await uow.assessment.components(level)
             parts = len(components_by_level[level])
             sheet = await uow.assessment.find_sheet(term.id, cls.id, subject_id)
-            roster = await uow.academics.roster(cls.id, term.session_id)
+            roster = await sheet_roster(uow, cls, subject_id, term.session_id)
             if sheet is None:
                 missing = parts * len(roster)
             else:

@@ -21,6 +21,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -118,6 +119,7 @@ class SubjectRow(Base):
     code: Mapped[str] = mapped_column(String(32))
     grade_level: Mapped[str] = mapped_column(String(16))
     description: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    elective: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
     __table_args__ = (
@@ -191,6 +193,96 @@ class EnrolmentRow(Base):
             postgresql_where=text("status = 'active'"),
         ),
         Index("ix_academic_enrolments_roster", "tenant_id", "class_id", "session_id", "status"),
+    )
+
+
+class CombinationRow(Base):
+    """A named set of subject codes, such as Science: PHY, CHE, BIO, FMA."""
+
+    __tablename__ = "academic_combinations"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(String(500), server_default=text("''"))
+    subject_codes: Mapped[list[str]] = mapped_column(ARRAY(String(32)))
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        CheckConstraint("cardinality(subject_codes) BETWEEN 1 AND 15", name="subject_codes_count"),
+        Index(
+            "uq_academic_combinations_name",
+            "tenant_id",
+            text("lower(name)"),
+            unique=True,
+        ),
+    )
+
+
+class StudentCombinationRow(Base):
+    """The combination a student follows in a session."""
+
+    __tablename__ = "academic_student_combinations"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    student_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    combination_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "session_id"],
+            ["academic_sessions.tenant_id", "academic_sessions.id"],
+            ondelete="CASCADE",
+            name="fk_academic_student_combinations_session",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "student_id"],
+            ["school_users.tenant_id", "school_users.id"],
+            ondelete="CASCADE",
+            name="fk_academic_student_combinations_student",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "combination_id"],
+            ["academic_combinations.tenant_id", "academic_combinations.id"],
+            ondelete="RESTRICT",
+            name="fk_academic_student_combinations_combination",
+        ),
+    )
+
+
+class SubjectChoiceRow(Base):
+    """An elective a student takes in a session."""
+
+    __tablename__ = "academic_subject_choices"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    student_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    subject_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "session_id"],
+            ["academic_sessions.tenant_id", "academic_sessions.id"],
+            ondelete="CASCADE",
+            name="fk_academic_subject_choices_session",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "student_id"],
+            ["school_users.tenant_id", "school_users.id"],
+            ondelete="CASCADE",
+            name="fk_academic_subject_choices_student",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "subject_id"],
+            ["academic_subjects.tenant_id", "academic_subjects.id"],
+            ondelete="CASCADE",
+            name="fk_academic_subject_choices_subject",
+        ),
+        Index("ix_academic_subject_choices_subject", "tenant_id", "session_id", "subject_id"),
     )
 
 

@@ -32,6 +32,7 @@ from app.domain.academics.structure import (
 )
 from app.domain.identity.roles import Realm
 from app.domain.shared.errors import Conflict, NotFound, ValidationFailed
+from app.use_cases.academics.choices import carry_choices
 from app.use_cases.academics.sections import scope_of
 from app.use_cases.shared import audit
 from app.use_cases.shared.ports import Clock, Scope, UnitOfWork, UnitOfWorkFactory
@@ -398,6 +399,13 @@ class Promotions:
                 )
                 await uow.academics.add_enrolment(enrolment)
                 record.enrolment_id = enrolment.id
+                await carry_choices(
+                    uow,
+                    student_id=d.student_id,
+                    old_session=old.id,
+                    new_session=new.id,
+                    cls=target,
+                )
         if created:
             await uow.academics.add_promotion(record)
         else:
