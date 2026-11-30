@@ -174,6 +174,13 @@ ACTIONS: MappingProxyType[str, ActionInfo] = MappingProxyType(
         "academics.section_features_set": ActionInfo("Switched a section's features", _A),
         # Assessment
         "assessment.scheme_changed": ActionInfo("Changed how subjects are scored", _A),
+        "external_exams.body_added": ActionInfo("Added an exam body", _A),
+        "external_exams.body_changed": ActionInfo("Changed an exam body", _A),
+        "external_exams.exam_created": ActionInfo("Set up an external exam", _A),
+        "external_exams.exam_changed": ActionInfo("Changed an external exam", _A),
+        "external_exams.candidate_entered": ActionInfo("Entered a candidate for an exam", _A),
+        "external_exams.entry_changed": ActionInfo("Changed an exam entry", _A),
+        "external_exams.results_recorded": ActionInfo("Recorded external exam results", _A),
         "assessment.scale_changed": ActionInfo("Changed the grading scale", _A),
         "assessment.marks_saved": ActionInfo("Entered or changed marks", _A),
         "assessment.student_exempted": ActionInfo("Marked a student as not taking a subject", _A),

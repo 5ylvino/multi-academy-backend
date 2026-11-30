@@ -157,3 +157,46 @@ def test_comment_prompt_sends_first_name_and_figures_only() -> None:
     assert "Obi" not in str(out)
     assert "class teacher" in system_prompt(Which.TEACHER, level="primary", term="First term")
     assert "200 characters" in system_prompt(Which.HEAD, level="primary", term="First term")
+
+
+def test_school_thresholds() -> None:
+    from app.domain.insights.risk import Thresholds
+
+    rules = Thresholds.for_school(
+        low_attendance_percent=95, absence_run=0, pass_mark=D(50), registers_per_day=2
+    )
+    facts = StudentFacts(
+        student_id=uuid4(),
+        term=Days(present=18, absent=2),
+        recent=Days(absent=5),
+        latest=_card("45"),
+    )
+    a = assess(facts, rules)
+    assert a is not None
+    assert [f.reason for f in a.flags] == [
+        "Attended 90% of register sessions this term (2 absent of 20)",
+        "Average of 45.0 in First term, below the pass mark of 50.0",
+    ]
+    assert a.flags[0].level is Level.MEDIUM  # 80% would be high
+    # With the defaults neither applies.
+    assert assess(facts) is not None
+    assert [f.area for f in assess(facts).flags] == [Area.ATTENDANCE]  # type: ignore[union-attr]
+
+
+def test_live_marks() -> None:
+    from app.domain.insights.risk import LiveSubject
+
+    live = (
+        LiveSubject("Mathematics", D("10"), 40),
+        LiveSubject("English", D("5"), 20),  # too few marks yet
+        LiveSubject("Basic Science", D("30"), 40),
+    )
+    a = assess(StudentFacts(student_id=uuid4(), term=Days(), recent=Days(), live=live))
+    assert a is not None
+    assert a.level is Level.MEDIUM
+    assert a.flags[0].area is Area.THIS_TERM
+    assert a.flags[0].reason == "Below the pass mark so far this term in Mathematics (10.0 of 40)"
+    three = tuple(LiveSubject(f"S{i}", D("1"), 30) for i in range(3))
+    b = assess(StudentFacts(student_id=uuid4(), term=Days(), recent=Days(), live=three))
+    assert b is not None
+    assert b.level is Level.HIGH

@@ -129,6 +129,16 @@ async def test_comment_drafts_then_at_risk(
     assert down.status_code == 502
     tutor_model.fail = False
 
+    # Before release, the marks entered so far already show who is struggling.
+    early = (await client.get(f"{INS}/at-risk", headers=bearer(teacher))).json()
+    [struggling] = early["students"]
+    assert (struggling["student_id"], struggling["level"]) == (bola, "medium")
+    assert [f["area"] for f in struggling["flags"]] == ["this_term"]
+    reason = struggling["flags"][0]["reason"]
+    assert reason.startswith("Below the pass mark so far this term in ")
+    assert "English" in reason
+    assert "Mathematics" in reason
+
     released = await client.post(
         f"{AS}/terms/{term}/classes/{p3}/release", headers=bearer(principal)
     )
@@ -154,6 +164,16 @@ async def test_comment_drafts_then_at_risk(
     assert "Absent 8 days in the last two weeks" in reasons
     assert any(x.startswith("Average of 29.5") for x in reasons)
     assert any(x.startswith("Failed 2 subjects") for x in reasons)
+
+    # The school's own thresholds apply: with the absence-run alert off, that flag goes.
+    off = await client.patch(
+        "/api/v1/attendance/register-settings",
+        headers=bearer(sc["director"]),
+        json={"alert_after_absences": 0},
+    )
+    assert off.status_code == 200, off.text
+    again = (await client.get(f"{INS}/at-risk", headers=bearer(teacher))).json()
+    assert not any(f["reason"].startswith("Absent ") for f in again["students"][0]["flags"])
 
     # Leaders see their part of the school; others see nothing.
     whole = await client.get(f"{INS}/at-risk?level=high", headers=bearer(principal))

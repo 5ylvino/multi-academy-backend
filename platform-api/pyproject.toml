@@ -144,6 +144,7 @@ modules = [
   "app.domain.communication",
   "app.domain.consent",
   "app.domain.privacy",
+  "app.domain.external_exams",
   "app.domain.tutoring",
   "app.domain.insights",
   "app.domain.safeguarding",

@@ -831,11 +831,26 @@ Needs the `tutoring.teachers` platform flag (off by default). Fees are recorded 
 
 | Method | Path | Who and what |
 |---|---|---|
-| GET | `/api/v1/insights/at-risk?class_id&level&limit` | Flag `insights.at_risk` (on by default). Class teachers see their classes; leaders with `results:view_all` see their part of the school. Students who need attention this term, high first, each with its reasons: attendance (under 90% or 75% of marked days, excused days left out, after ten marked days; three or more absences in two weeks) and the latest released results (average or subjects in the fail band of the school's grading scale; average down ten points or more) |
+| GET | `/api/v1/insights/at-risk?class_id&level&limit` | Flag `insights.at_risk` (on by default). Class teachers see their classes; leaders with `results:view_all` see their part of the school. Students who need attention this term, high first, each with its reasons, judged by the school's own settings: attendance (under the low-attendance percentage, or 15 points under it for high; excused marks left out; after ten marked days; the school's absence run within two weeks), the latest released results (average under the school's pass mark, subjects in the fail band of the grading scale, average down ten points or more) and, before this term's cards are released, the marks entered so far (below the pass mark in a subject with at least 30 marks entered) |
 | POST | `/api/v1/insights/comment-drafts` | Flag `ai.report_comments` (off by default). `which: teacher` for the class teacher, `head` for a leader with `results:approve` over the section. AI drafts of report card comments from the live card, for the whole class or up to 60 chosen students. Nothing is saved: edit and save with `PUT .../report-cards/{term}/comments`. Refused once results are released; 30 runs an hour per person |
 
 - Only first names and figures go to the model, never surnames or ids. Drafts come in batches of
   eight, four at a time; a batch that fails comes back with `draft: null` to retry.
+
+## External examinations (WAEC, NECO, NABTEB, JAMB, BECE)
+
+`external_exams:manage` (director, school admin, principals and head teachers, within their
+section) runs these; students and their guardians see their own entries and results.
+
+| Method | Path | Who and what |
+|---|---|---|
+| GET, POST | `/api/v1/external-exams/bodies`, PATCH `/bodies/{id}` | Exam bodies. WAEC, NECO, NABTEB, JAMB and BECE are added at first use; add others (Cambridge, state boards) by code |
+| GET, POST | `/api/v1/external-exams?year` | Sittings: body, name, year, grading (`nine_point` A1-F9, `bece` A/C/P/F, `score_100`), eligible levels, subjects per candidate, required credit subject codes and how many credits count, registration deadline |
+| GET, PATCH | `/api/v1/external-exams/{id}` | One sitting with every entry, its results and the headline figure (candidates with the credits needed including the required subjects, for example five including English and Mathematics), plus sat and credits per subject. `open_registration: false` closes registration |
+| POST | `/api/v1/external-exams/{id}/entries` | Enter a student with their subjects (subjects they take at school this session, at an eligible level) and optional candidate number (unique in the sitting) |
+| PATCH | `/api/v1/external-exams/entries/{id}` | Change subjects, set or clear the candidate number (allowed after registration closes), withdraw |
+| POST | `/api/v1/external-exams/{id}/results` | Record or import results as rows of candidate number, subject code and grade. All or nothing; a bad row is named by number |
+| GET | `/api/v1/external-exams/students/{id}` | A student's entries and results (the student, their guardians, exam managers) |
 
 ## People's records and students without email
 

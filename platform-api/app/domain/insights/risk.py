@@ -2,14 +2,24 @@
 
 Every flag is a rule a teacher can check for themselves; nothing here is a prediction.
 
-Attendance (this term so far, excused days left out):
-- Attended under 75% of marked days: high. Under 90%: medium. Needs ten marked days first.
-- Three or more unexcused absences in the last two weeks: medium.
+The thresholds are the school's own (``Thresholds.for_school``): its low-attendance percentage
+and absence run from the register settings, and its pass mark from the results settings. The
+defaults below apply until a school changes them.
+
+Attendance (this term so far, excused marks left out; with morning and afternoon registers each
+session counts):
+- Attended under the school's low-attendance rate (90%): medium; 15 points under it (75%): high.
+  Needs ten marked days first.
+- As many unexcused absences in the last two weeks as the school's absence run (3): medium.
 
 Results (the latest released report card, and the one before it):
-- Average in the lowest band of the school's grading scale (the fail band): high.
-- Three or more subjects in the fail band: high. One or two: medium.
+- Average below the school's pass mark: high.
+- Three or more subjects in the fail band of the grading scale: high. One or two: medium.
 - Average down ten points or more from the card before: medium.
+
+This term so far (live score sheets, before this term's cards are released):
+- Below the pass mark in a subject with at least 30 marks entered: medium; three or more such
+  subjects: high.
 
 A student is high when any flag is high or three flags are medium, otherwise medium when any flag
 is medium. Students with no flags aren't listed.
@@ -28,6 +38,9 @@ WATCH_ATTENDANCE = Decimal("0.90")
 RECENT_ABSENCES = 3
 FAILING_SUBJECTS_HIGH = 3
 DROP_POINTS = Decimal("10")
+HIGH_GAP = Decimal("0.15")
+DEFAULT_PASS = Decimal("40")
+MIN_LIVE_MARKS = 30
 
 
 class Level(StrEnum):
@@ -38,6 +51,37 @@ class Level(StrEnum):
 class Area(StrEnum):
     ATTENDANCE = "attendance"
     RESULTS = "results"
+    THIS_TERM = "this_term"
+
+
+@dataclass(frozen=True, slots=True)
+class Thresholds:
+    watch_rate: Decimal = WATCH_ATTENDANCE
+    low_rate: Decimal = LOW_ATTENDANCE
+    #: Unexcused absences in two weeks that raise a flag; 0 turns the rule off.
+    recent_absences: int = RECENT_ABSENCES
+    #: The school's pass mark; None falls back to the card's fail band.
+    pass_mark: Decimal | None = None
+    #: Morning and afternoon registers: marks are sessions, not days.
+    sessions: bool = False
+
+    @classmethod
+    def for_school(
+        cls,
+        *,
+        low_attendance_percent: int,
+        absence_run: int,
+        pass_mark: Decimal,
+        registers_per_day: int,
+    ) -> Thresholds:
+        watch = Decimal(low_attendance_percent) / 100
+        return cls(
+            watch_rate=watch,
+            low_rate=max(watch - HIGH_GAP, Decimal(0)),
+            recent_absences=absence_run,
+            pass_mark=pass_mark,
+            sessions=registers_per_day > 1,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,12 +115,26 @@ class CardSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class LiveSubject:
+    """A subject's marks entered so far this term."""
+
+    name: str
+    scored: Decimal
+    out_of: int
+
+    @property
+    def percent(self) -> Decimal:
+        return self.scored * 100 / self.out_of
+
+
+@dataclass(frozen=True, slots=True)
 class StudentFacts:
     student_id: UUID
     term: Days
     recent: Days
     latest: CardSummary | None = None
     previous: CardSummary | None = None
+    live: tuple[LiveSubject, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,35 +163,39 @@ def _pts(value: Decimal) -> str:
     return f"{value.quantize(Decimal('0.1'))}"
 
 
-def flags_for(facts: StudentFacts) -> list[Flag]:
+def flags_for(facts: StudentFacts, rules: Thresholds | None = None) -> list[Flag]:
+    rules = rules or Thresholds()
+    unit = "register sessions" if rules.sessions else "school days"
     out: list[Flag] = []
     rate = facts.term.rate
-    if rate is not None and facts.term.counted >= MIN_MARKED_DAYS and rate < WATCH_ATTENDANCE:
+    if rate is not None and facts.term.counted >= MIN_MARKED_DAYS and rate < rules.watch_rate:
         out.append(
             Flag(
                 Area.ATTENDANCE,
-                Level.HIGH if rate < LOW_ATTENDANCE else Level.MEDIUM,
-                f"Attended {_pct(rate)} of school days this term "
+                Level.HIGH if rate < rules.low_rate else Level.MEDIUM,
+                f"Attended {_pct(rate)} of {unit} this term "
                 f"({facts.term.absent} absent of {facts.term.counted})",
             )
         )
-    if facts.recent.absent >= RECENT_ABSENCES:
+    if rules.recent_absences and facts.recent.absent >= rules.recent_absences:
         out.append(
             Flag(
                 Area.ATTENDANCE,
                 Level.MEDIUM,
-                f"Absent {facts.recent.absent} days in the last two weeks",
+                f"Absent {facts.recent.absent} {'sessions' if rules.sessions else 'days'} "
+                "in the last two weeks",
             )
         )
     latest = facts.latest
     if latest is not None:
-        if latest.average is not None and latest.average < latest.fail_below:
+        pass_mark = rules.pass_mark if rules.pass_mark is not None else latest.fail_below
+        if latest.average is not None and latest.average < pass_mark:
             out.append(
                 Flag(
                     Area.RESULTS,
                     Level.HIGH,
                     f"Average of {_pts(latest.average)} in {latest.term_name}, "
-                    f"below the pass mark of {_pts(latest.fail_below)}",
+                    f"below the pass mark of {_pts(pass_mark)}",
                 )
             )
         if latest.failing:
@@ -164,11 +226,32 @@ def flags_for(facts: StudentFacts) -> list[Flag]:
                     f"{_pts(latest.average)} in {latest.term_name}",
                 )
             )
+    out.extend(_live_flags(facts.live, rules))
     return out
 
 
-def assess(facts: StudentFacts) -> Assessment | None:
-    flags = flags_for(facts)
+def _live_flags(live: tuple[LiveSubject, ...], rules: Thresholds) -> list[Flag]:
+    pass_mark = rules.pass_mark if rules.pass_mark is not None else DEFAULT_PASS
+    below = sorted(
+        (s for s in live if s.out_of >= MIN_LIVE_MARKS and s.percent < pass_mark),
+        key=lambda s: (s.percent, s.name),
+    )
+    if not below:
+        return []
+    shown = ", ".join(f"{s.name} ({_pts(s.scored)} of {s.out_of})" for s in below[:5]) + (
+        f" and {len(below) - 5} more" if len(below) > 5 else ""
+    )
+    return [
+        Flag(
+            Area.THIS_TERM,
+            Level.HIGH if len(below) >= FAILING_SUBJECTS_HIGH else Level.MEDIUM,
+            f"Below the pass mark so far this term in {shown}",
+        )
+    ]
+
+
+def assess(facts: StudentFacts, rules: Thresholds | None = None) -> Assessment | None:
+    flags = flags_for(facts, rules)
     if not flags:
         return None
     high = any(f.level is Level.HIGH for f in flags) or len(flags) >= 3

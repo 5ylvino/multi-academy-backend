@@ -1,4 +1,5 @@
-"""Students who need attention: attendance this term and the latest released results.
+"""Students who need attention: attendance this term, the latest released results and the
+marks entered so far this term, judged by the school's own thresholds and pass mark.
 
 - A class teacher sees their own classes (or one of them with ``class_id``).
 - Leaders with ``results:view_all`` see every class in their part of the school, or one class.
@@ -15,20 +16,23 @@ from uuid import UUID
 
 from app.domain.academics.structure import SchoolClass
 from app.domain.assessment.repositories import CardFigures
-from app.domain.attendance.register import AttendanceSummary
+from app.domain.attendance.register import AttendanceSummary, RegisterSettings
 from app.domain.identity.roles import Realm
 from app.domain.insights.risk import (
     Assessment,
     CardSummary,
     Days,
     Level,
+    LiveSubject,
     StudentFacts,
+    Thresholds,
     assess,
     fail_cutoff,
     rank,
 )
 from app.domain.shared.errors import NotFound, PermissionDenied, ValidationFailed
 from app.use_cases.academics.sections import scope_of
+from app.use_cases.assessment.conduct import policy_of
 from app.use_cases.shared.ports import SchoolTime, Scope, UnitOfWork, UnitOfWorkFactory
 from app.use_cases.shared.principal import Principal
 
@@ -108,6 +112,32 @@ def _days(summary: AttendanceSummary | None) -> Days:
     )
 
 
+async def _live(
+    uow: UnitOfWork, term_id: UUID, classes: list[SchoolClass], students: set[UUID]
+) -> dict[UUID, list[LiveSubject]]:
+    """Each student's marks so far this term, per subject, out of the parts marked."""
+    names = {s.id: s.name for s in await uow.academics.list_subjects(level=None)}
+    out: dict[UUID, list[LiveSubject]] = {}
+    for cls in classes:
+        max_of = {c.id: c.max_score for c in await uow.assessment.components(cls.grade_level)}
+        sheets = await uow.assessment.sheets(term_id=term_id, class_id=cls.id)
+        marks = await uow.assessment.marks_for_sheets([sh.id for sh in sheets])
+        exempt = await uow.assessment.exemptions_for_sheets([sh.id for sh in sheets])
+        for sheet in sheets:
+            totals: dict[UUID, tuple[Decimal, int]] = {}
+            for m in marks.get(sheet.id, []):
+                if m.student_id not in students or m.student_id in exempt.get(sheet.id, set()):
+                    continue
+                scored, out_of = totals.get(m.student_id, (Decimal(0), 0))
+                totals[m.student_id] = (scored + m.score, out_of + max_of.get(m.component_id, 0))
+            for student, (scored, out_of) in totals.items():
+                if out_of > 0:
+                    out.setdefault(student, []).append(
+                        LiveSubject(names.get(sheet.subject_id, ""), scored, out_of)
+                    )
+    return out
+
+
 class AtRisk:
     def __init__(self, *, uow_factory: UnitOfWorkFactory, school_time: SchoolTime) -> None:
         self._uow_factory = uow_factory
@@ -175,6 +205,16 @@ class AtRisk:
             for card in await uow.assessment.card_figures(list(order), students):
                 cards.setdefault(card.student_id, []).append(card)
             names = await uow.users.school_names(students)
+            register = await uow.attendance.register_settings() or RegisterSettings()
+            policy = await policy_of(uow)
+            released_now = any(c.term_id == term.id for own in cards.values() for c in own)
+            live = {} if released_now else await _live(uow, term.id, classes, students)
+        rules = Thresholds.for_school(
+            low_attendance_percent=register.low_attendance_percent,
+            absence_run=register.alert_after_absences,
+            pass_mark=policy.pass_mark,
+            registers_per_day=register.registers_per_day,
+        )
 
         assessments: list[Assessment] = []
         for sid in sorted(students, key=lambda s: (names.get(s, "").casefold(), str(s))):
@@ -188,7 +228,9 @@ class AtRisk:
                     recent=_days(recent_days.get(sid)),
                     latest=summaries[0] if summaries else None,
                     previous=summaries[1] if len(summaries) > 1 else None,
-                )
+                    live=tuple(live.get(sid, [])),
+                ),
+                rules,
             )
             if result is not None:
                 assessments.append(result)

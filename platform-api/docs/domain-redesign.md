@@ -91,7 +91,9 @@ importer updated to map into it.
    erasure), retention settings for tutor conversations and read notifications with an hourly
    purge. Data subject access and correction stay with people's records, the audit trail and
    exports.
-7. **R7 External examinations** and insights on the new signals.
+7. **R7 External examinations** (done) and insights on the new signals: bodies, sittings, entries,
+   results import and the five-credits figure; insights use the school's attendance settings and
+   pass mark and read marks entered before release.
 8. **R8 Importer and end-to-end verification**: importer maps into the new model only; every route
    exercised against a running server.
 

@@ -16,6 +16,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
     {
         SchoolRole.DIRECTOR: _P(
             {
+                "external_exams:manage",
                 "ai:use",
                 "analytics:view",
                 "announcements:create",
@@ -82,6 +83,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
         ),
         SchoolRole.SCHOOL_ADMIN: _P(
             {
+                "external_exams:manage",
                 "academic_sessions:manage",
                 "academic_terms:manage",
                 "ai:use",
@@ -200,6 +202,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
         ),
         SchoolRole.HEAD_TEACHER: _P(
             {
+                "external_exams:manage",
                 "ai:use",
                 "analytics:view",
                 "announcements:create",
@@ -268,6 +271,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
         ),
         SchoolRole.PRINCIPAL: _P(
             {
+                "external_exams:manage",
                 "ai:use",
                 "analytics:view",
                 "announcements:create",
@@ -334,6 +338,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
         ),
         SchoolRole.VICE_PRINCIPAL: _P(
             {
+                "external_exams:manage",
                 "ai:use",
                 "analytics:view",
                 "announcements:create",

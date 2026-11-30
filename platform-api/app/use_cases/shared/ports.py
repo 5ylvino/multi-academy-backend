@@ -16,6 +16,7 @@ from app.domain.cbt.repositories import CbtRepository
 from app.domain.communication.repositories import CommunicationRepository
 from app.domain.consent.repositories import ConsentRepository
 from app.domain.documents.repositories import DocumentRepository
+from app.domain.external_exams.repositories import ExternalExamRepository
 from app.domain.finance.repositories import (
     FinanceRepository,
     OnlinePaymentRepository,
@@ -368,6 +369,9 @@ class UnitOfWork(Protocol):
 
     @property
     def privacy(self) -> PrivacyRepository: ...
+
+    @property
+    def external_exams(self) -> ExternalExamRepository: ...
 
     @property
     def legacy_ids(self) -> LegacyIdRepository: ...

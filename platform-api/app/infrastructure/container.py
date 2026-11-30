@@ -61,6 +61,7 @@ from app.use_cases.consent.slips import ConsentSlips
 from app.use_cases.documents.letterhead import Letterheads
 from app.use_cases.documents.rendering import RenderDocument
 from app.use_cases.documents.service import Documents
+from app.use_cases.external_exams.service import ExternalExams
 from app.use_cases.finance.billing import Billing
 from app.use_cases.finance.catalog import FinanceCatalog
 from app.use_cases.finance.online import OnlinePayments
@@ -197,6 +198,7 @@ class UseCases:
     admission_numbers: AdmissionNumbers
     privacy_consents: PrivacyConsents
     retention: Retention
+    external_exams: ExternalExams
     verify_mfa: VerifyMfaSignIn
     start_mfa_enrolment: StartMfaEnrolment
     confirm_mfa_enrolment: ConfirmMfaEnrolment
@@ -607,6 +609,7 @@ def build_container(
         admission_numbers=AdmissionNumbers(uow_factory=uow, clock=clock),
         privacy_consents=PrivacyConsents(uow_factory=uow, clock=clock),
         retention=Retention(uow_factory=uow, clock=clock),
+        external_exams=ExternalExams(uow_factory=uow, clock=clock),
         verify_mfa=mfa_use_case(VerifyMfaSignIn),
         start_mfa_enrolment=mfa_use_case(StartMfaEnrolment),
         confirm_mfa_enrolment=mfa_use_case(ConfirmMfaEnrolment),
