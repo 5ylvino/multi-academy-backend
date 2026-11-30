@@ -154,7 +154,11 @@ async def test_settings_ratings_and_record(
         f"{AS}/students/{ada}/historical-results", headers=bearer(principal), json=earlier
     )
     assert added.status_code == 201, added.text
-    assert added.json()["subjects"] == [{"subject": "Mathematics", "score": "71.50", "grade": "A"}]
+    # Typed-in records aren't linked to terms or subjects here, so they never count.
+    assert added.json()["subjects"] == [
+        {"subject": "Mathematics", "score": "71.50", "grade": "A", "subject_id": None}
+    ]
+    assert added.json()["term_id"] is None
     seen = (await client.get(record_url, headers=bearer(sc["s1"]))).json()["historical"]
     assert [h["school_name"] for h in seen] == ["Bright Future Primary School"]
     record_id = added.json()["id"]

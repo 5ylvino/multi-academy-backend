@@ -137,6 +137,8 @@ class HistoricalView:
     recorded_at: datetime
     voided: bool
     void_reason: str | None
+    #: The term here, for records brought over from the school's previous system.
+    term_id: UUID | None
 
     @classmethod
     def of(cls, r: HistoricalResult) -> HistoricalView:
@@ -152,6 +154,7 @@ class HistoricalView:
             recorded_at=r.recorded_at,
             voided=r.voided,
             void_reason=r.void_reason,
+            term_id=r.term_id,
         )
 
 

@@ -205,6 +205,12 @@ class AssessmentRepository(Protocol):
 
     async def historical_for(self, student_id: UUID) -> list[HistoricalResult]: ...
 
+    async def historical_for_terms(
+        self, term_ids: list[UUID], student_ids: set[UUID]
+    ) -> list[HistoricalResult]:
+        """Records brought over from the previous system for these terms, not voided."""
+        ...
+
     async def save_historical(self, record: HistoricalResult) -> None:
         """Store a void."""
         ...

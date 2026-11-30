@@ -4,6 +4,11 @@ A transfer student's results from their previous school, or a school's results f
 moved here, are entered as historical records. They are shown beside the report cards released
 here but never mixed into them: a released card is this school's own computed result, while a
 historical record is a copy of what another document says.
+
+Records brought over from the school's previous system also name the term they belong to and,
+per line, the subject it is now. When a school moves here in the middle of a session, those
+lines count towards the session's cumulative results exactly as an earlier card would; records
+typed in by hand (another school's) never do.
 """
 
 from __future__ import annotations
@@ -46,13 +51,18 @@ class HistoricalLine:
     subject: str
     score: Decimal | None
     grade: str | None
+    #: The subject here, for lines brought over from the previous system.
+    subject_id: UUID | None = None
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "subject": self.subject,
             "score": None if self.score is None else str(self.score),
             "grade": self.grade,
         }
+        if self.subject_id is not None:
+            out["subject_id"] = str(self.subject_id)
+        return out
 
 
 @dataclass(kw_only=True, eq=False)
@@ -71,6 +81,8 @@ class HistoricalResult(Entity):
     voided_at: datetime | None = None
     voided_by: UUID | None = None
     void_reason: str | None = None
+    #: The term here, for records brought over from the school's previous system.
+    term_id: UUID | None = None
 
     @classmethod
     def record(
@@ -119,6 +131,59 @@ class HistoricalResult(Entity):
             recorded_by=by,
             recorded_at=now,
         )
+
+    @classmethod
+    def brought_over(
+        cls,
+        *,
+        tenant_id: UUID,
+        student_id: UUID,
+        term_id: UUID,
+        school_name: str,
+        session_label: str,
+        term_label: str,
+        level_label: str,
+        lines: Sequence[tuple[UUID | None, str, str | Decimal | None, str | None]],
+        note: str,
+        by: UUID,
+        now: datetime,
+    ) -> HistoricalResult:
+        """A term's results from the school's previous system, linked to the term and subjects
+        here. The average is worked out from the scores, as a card here would."""
+        if not lines:
+            raise ValidationFailed("There are no subjects to bring over.")
+        record = cls.record(
+            tenant_id=tenant_id,
+            student_id=student_id,
+            school_name=school_name,
+            session_label=session_label,
+            term_label=term_label,
+            level_label=level_label,
+            lines=[(name, score, grade) for _, name, score, grade in lines],
+            average=None,
+            note=note,
+            by=by,
+            now=now,
+        )
+        record.term_id = term_id
+        record.lines = [
+            HistoricalLine(line.subject, line.score, line.grade, subject_id)
+            for line, (subject_id, _, _, _) in zip(record.lines, lines, strict=True)
+        ]
+        scores = [line.score for line in record.lines if line.score is not None]
+        if scores:
+            record.average = (sum(scores, Decimal(0)) / len(scores)).quantize(Decimal("0.01"))
+        return record
+
+    def totals(self) -> dict[UUID, Decimal]:
+        """Linked subject scores, for the cumulative average."""
+        if self.voided or self.term_id is None:
+            return {}
+        return {
+            line.subject_id: line.score
+            for line in self.lines
+            if line.subject_id is not None and line.score is not None
+        }
 
     @property
     def voided(self) -> bool:

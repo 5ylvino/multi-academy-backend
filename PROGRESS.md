@@ -116,8 +116,9 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | R5 (domain redesign) | Instalment plans (2 to 6 parts adding to 100%, due a set number of days after the term starts; a billing run can apply one; parts settle in order and show what is due now); family discounts (second child, third and later children, staff children; a family is students sharing a guardian, the most senior child pays in full, a child gets the better of family and staff discount, scholarships still apply); balance brought forward as its own invoice kind (`balance_forward`, account `balances_forward`, credit method `credit_forward`) replacing the old "opening" names; all settings audited. Late fees are not built yet |
 | R6 (domain redesign) | Admission-number pattern per school (prefix, full/short/no year, separator, 3-6 digits, yearly or running sequence, continue from a number in use; year is the session's start year; hand-typed matches skipped); guardian consent records for optional processing of a child's data (NDPA 2023: AI tutor blocked with `guardian_consent_required` until a guardian agrees in the app or the school records a paper form; adults decide for themselves; withdrawal kept as history and can erase tutor conversations); retention settings (tutor conversations, read notifications) purged hourly by the worker; all audited |
 | R7 (domain redesign) | External examinations: exam bodies (WAEC, NECO, NABTEB, JAMB, BECE at first use, others by code), sittings with grading scheme (A1-F9, BECE A/C/P/F, scores out of 100), eligible levels, subjects per candidate and the credits that count; entries limited to subjects the student takes, unique candidate numbers, close and reopen registration; all-or-nothing results import by candidate number and subject code; headline figure (credits including English and Mathematics) and per-subject credits; students and guardians see their own. Insights now use the school's low-attendance percentage, absence run and pass mark, count sessions with two registers a day, and flag subjects below the pass mark from marks entered before release. New permission `external_exams:manage` |
+| R8 (domain redesign, importer) | The importer maps only into the new model: approved old report cards become historical results on the academic record (school, session, term and level labels, scores and grades, attendance in the note), linked to the term and subjects here; the cumulative average reads those linked lines for earlier terms with no released card, so a mid-session move keeps it whole. Live report cards lose the `imported` flag and the "brought over" note; typed-in historical records never count |
 
-**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0039`:
+**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0040`:
 
 1. `0001` foundation, identity, tenancy, platform
 2. `0002` school users, invites, academics
@@ -187,6 +188,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 38. `0038` admission settings, guardian consents and retention settings (RLS); the app role may
     delete tutor sessions and notifications (retention and erasure)
 39. `0039` external exam bodies, sittings, entries and results (RLS, nothing deletable)
+40. `0040` historical results linked to a term (one live record per student and term)
 
 **Quality at last run:** 866 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
@@ -240,8 +242,8 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
      Late fees are deferred (needs a decision on flat versus percentage and grace days).
    - R6 **done**: admission-number pattern, guardian consent for the AI tutor (NDPA), retention.
    - R7 **done**: external examinations; insights on the school's thresholds and live marks.
-   - R8 next: importer maps only into the new model (old cards become historical records) and
-     an end-to-end pass of every route against a running server.
+   - R8: importer **done** (old cards become linked historical records). Next: an end-to-end pass
+     of every route against a running server.
 7. Frontends: owner console, then school app.
 
 Follow-ups noted:

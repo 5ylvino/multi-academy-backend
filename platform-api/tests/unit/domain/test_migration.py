@@ -12,11 +12,8 @@ import pytest
 
 from app.domain.academics.grade_levels import PRESETS, GradeLevel, Preset, Stage
 from app.domain.attendance.register import AttendanceStatus
-from app.domain.documents.document import DocumentKind
 from app.domain.migration import mapping, report_cards
 from app.domain.migration.mapping import Unmappable
-from app.use_cases.documents.layouts import build
-from app.use_cases.shared.printable import Note, PrintHeader, Table
 
 PDF_BASE = {"generated_at": "2026-11-30T10:00:00+00:00", "timezone": "Africa/Lagos"}
 
@@ -200,74 +197,31 @@ def test_subject_scores_refuse_bad_records(raw: str, reason: str) -> None:
         report_cards.subject_scores(raw, {}, _stand_in)
 
 
-def _ctx() -> report_cards.CardContext:
-    return report_cards.CardContext(
-        class_id=uuid4(),
-        class_name="Primary 3",
-        grade_level="primary",
-        class_teacher="Tunde Bello",
-        term_id=uuid4(),
-        term_name="First Term",
-        term_number=1,
-        session_name="2025/2026",
-        starts_on=date(2025, 9, 8),
-        ends_on=date(2025, 12, 12),
-        next_term_starts_on=date(2026, 1, 5),
-    )
+def test_brought_over_records_link_terms_and_subjects() -> None:
+    from datetime import UTC, datetime
 
+    from app.domain.assessment.records import HistoricalResult
 
-def _score(subject: UUID, total: str, ca: str | None = None) -> report_cards.OldSubjectScore:
-    return report_cards.OldSubjectScore(
-        subject_id=subject,
-        subject_name="Mathematics" if subject == MATHS else "Basic Science",
-        ca=None if ca is None else Decimal(ca),
-        exam=None,
-        total=Decimal(total),
-        grade="A",
-        remark="Excellent",
-    )
-
-
-def test_cards_rank_the_class_like_a_release_here() -> None:
-    ada, bola, chidi = uuid4(), uuid4(), uuid4()
-    attendance = {"present": 58, "late": 0, "absent": 2, "excused": 0, "days": 60}
-    cards = report_cards.build_cards(
-        _ctx(),
-        [
-            report_cards.CardInput(
-                ada, "Ada", [_score(MATHS, "80", "30"), _score(SCIENCE, "60")], attendance
-            ),
-            report_cards.CardInput(bola, "Bola", [_score(MATHS, "70")], attendance),
-            report_cards.CardInput(chidi, "Chidi", [], attendance),
+    term, student = uuid4(), uuid4()
+    record = HistoricalResult.brought_over(
+        tenant_id=uuid4(),
+        student_id=student,
+        term_id=term,
+        school_name="Old School",
+        session_label="2025/2026",
+        term_label="First Term",
+        level_label="Primary 3 (P3)",
+        lines=[
+            (MATHS, "Mathematics", Decimal("80"), "A"),
+            (None, "Old Subject", Decimal("61"), "B"),
         ],
+        note="Brought over",
+        by=uuid4(),
+        now=datetime(2026, 1, 5, tzinfo=UTC),
     )
-    a, b, c = cards[ada], cards[bola], cards[chidi]
-    assert (a["average"], a["position"], a["out_of"]) == ("70.00", 1, 2)
-    assert (b["average"], b["position"]) == ("70.00", 1)  # ties share the place
-    assert (c["average"], c["position"], c["subjects"]) == (None, None, [])
-    assert a["class_average"] == "70.00"
-    science, maths = a["subjects"]  # alphabetical
-    assert maths["parts"] == {"ca": "30"}
-    assert (maths["position"], maths["out_of"], maths["highest"], maths["lowest"]) == (
-        1,
-        2,
-        "80",
-        "70",
-    )
-    assert maths["class_average"] == "75.00"
-    assert science["out_of"] == 1
-    assert a["imported"] is True
-    assert a["scale"] == []
-    assert a["grade"] is None
-    assert a["next_term_starts_on"] == "2026-01-05"
-
-    page = build(
-        DocumentKind.REPORT_CARD,
-        {**PDF_BASE, "card": {**a, "released": True}},
-        PrintHeader(school_name="S"),
-        reference="R",
-    )
-    table = page.blocks[1]
-    assert isinstance(table, Table)
-    assert "Continuous assessment" in [col.label for col in table.columns]
-    assert any(isinstance(n, Note) and n.heading == "Record" for n in page.blocks)
+    assert record.average == Decimal("70.50")
+    assert record.totals() == {MATHS: Decimal("80.00")}
+    assert record.lines[0].as_json()["subject_id"] == str(MATHS)
+    assert "subject_id" not in record.lines[1].as_json()
+    record.void(by=uuid4(), reason="Wrong term", now=datetime(2026, 1, 6, tzinfo=UTC))
+    assert record.totals() == {}

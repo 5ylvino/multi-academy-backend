@@ -32,8 +32,7 @@ from app.domain.academics.structure import (
     normalise_code,
     number_terms,
 )
-from app.domain.assessment.repositories import StoredReportCard
-from app.domain.assessment.results import ResultRelease
+from app.domain.assessment.records import HistoricalResult
 from app.domain.attendance.register import StudentMark
 from app.domain.finance.billing import Invoice, InvoiceKind, InvoiceLine
 from app.domain.finance.payments import Payment, PaymentMethod
@@ -48,8 +47,8 @@ from app.domain.identity.roles import Realm, SchoolRole
 from app.domain.identity.user import UserAccount, UserStatus
 from app.domain.migration import mapping
 from app.domain.migration.mapping import Unmappable
-from app.domain.migration.report_cards import CardContext, CardInput, build_cards, subject_scores
-from app.domain.shared.errors import DomainError, NotFound
+from app.domain.migration.report_cards import subject_scores
+from app.domain.shared.errors import DomainError, NotFound, ValidationFailed
 from app.domain.shared.money import Money, minor_digits
 from app.domain.shared.value_objects import EmailAddress, Slug
 from app.use_cases.academics.sections import resolve_assignment, sectioned_roles
@@ -127,6 +126,17 @@ class ImportReport:
             }
             for name, k in self.kinds.items()
         }
+
+
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _card_note(old: OldReportCard) -> str:
+    note = "Brought over from the school's previous system as approved there."
+    if old.days_open:
+        note += f" Attendance: present {old.days_present} of {old.days_open} days."
+    return note
 
 
 @dataclass
@@ -695,7 +705,9 @@ class LegacyImporter:
     async def _results(
         self, uow: UnitOfWork, source: LegacySource, st: _State, rep: KindReport
     ) -> None:
-        """Approved report cards, frozen and released as they were in the old system."""
+        """Approved report cards become historical records on each student's academic record,
+        linked to the term and subjects here so they count towards the session's cumulative
+        results. Live report cards stay ones this system computed and released."""
         known = await uow.legacy_ids.known("report_card")
         groups: dict[tuple[UUID, UUID], list[OldReportCard]] = defaultdict(list)
         pending: dict[tuple[str, str], int] = defaultdict(int)
@@ -729,6 +741,9 @@ class LegacyImporter:
         def stand_in(name: str) -> UUID:
             return uuid5(NAMESPACE_URL, f"masms:legacy-subject:{st.tenant_id}:{name.casefold()}")
 
+        tenant = await uow.tenants.get(st.tenant_id)
+        school_name = tenant.name if tenant is not None else "Previous system"
+        level_names = {g.code: g.name for g in st.levels}
         added: dict[str, UUID] = {}
         for (term_id, class_id), olds in groups.items():
             term = await uow.academics.get_term(term_id)
@@ -741,99 +756,49 @@ class LegacyImporter:
                 for old_id, per_level in st.subjects.items()
                 if cls.grade_level in per_level and per_level[cls.grade_level] in subject_names
             }
+            linked = {sid for sid, _ in subject_for.values()}
             if await uow.assessment.get_release(term_id, class_id) is not None:
                 rep.matched += len(olds)
                 rep.note(f"{label}: already has results here; the old cards were left out")
                 continue
             session = await uow.academics.get_session(term.session_id)
-            later = sorted(
-                (
-                    t
-                    for t in await uow.academics.list_terms(term.session_id)
-                    if t.starts_on > term.starts_on
-                ),
-                key=lambda t: t.starts_on,
-            )
-            students = {st.users[o.student_id] for o in olds}
-            names = await uow.users.school_names(
-                students | ({cls.class_teacher_id} if cls.class_teacher_id else set())
-            )
-            inputs: list[CardInput] = []
-            by_student: dict[UUID, OldReportCard] = {}
+            level = level_names.get(cls.grade_level, cls.grade_level)
+            seen: set[UUID] = set()
             for old in olds:
                 student_id = st.users[old.student_id]
-                if student_id in by_student:
+                if student_id in seen:
                     rep.reject(f"report card {old.id}", "the student has two cards for this term")
                     continue
                 try:
                     scores = subject_scores(old.subjects, subject_for, stand_in)
-                except Unmappable as exc:
+                    record = HistoricalResult.brought_over(
+                        tenant_id=st.tenant_id,
+                        student_id=student_id,
+                        term_id=term_id,
+                        school_name=school_name,
+                        session_label=session.name if session else "",
+                        term_label=term.name,
+                        level_label=f"{level} ({cls.name})" if level != cls.name else level,
+                        lines=[
+                            (
+                                x.subject_id if x.subject_id in linked else None,
+                                x.subject_name,
+                                x.total,
+                                x.grade or None,
+                            )
+                            for x in scores
+                        ],
+                        note=_card_note(old),
+                        by=st.owner_id,
+                        now=_aware(old.approved_at or old.generated_at or st.now),
+                    )
+                except (Unmappable, ValidationFailed) as exc:
                     rep.reject(f"report card {old.id}", str(exc))
                     continue
-                by_student[student_id] = old
-                inputs.append(
-                    CardInput(
-                        student_id=student_id,
-                        student_name=names.get(student_id, ""),
-                        subjects=scores,
-                        attendance={
-                            "present": old.days_present,
-                            "late": 0,
-                            "absent": old.days_absent,
-                            "excused": 0,
-                            "days": old.days_open,
-                        },
-                    )
-                )
-            if not inputs:
-                continue
-            cards = build_cards(
-                CardContext(
-                    class_id=cls.id,
-                    class_name=cls.name,
-                    grade_level=cls.grade_level,
-                    class_teacher=names.get(cls.class_teacher_id) if cls.class_teacher_id else None,
-                    term_id=term.id,
-                    term_name=term.name,
-                    term_number=term.number,
-                    session_name=session.name if session else "",
-                    starts_on=term.starts_on,
-                    ends_on=term.ends_on,
-                    next_term_starts_on=later[0].starts_on if later else None,
-                ),
-                inputs,
-            )
-            released = max(
-                (o.approved_at or o.generated_at or st.now for o in by_student.values()),
-                default=st.now,
-            )
-            released = released if released.tzinfo else released.replace(tzinfo=UTC)
-            await uow.assessment.add_release(
-                ResultRelease.first(
-                    tenant_id=st.tenant_id,
-                    term_id=term_id,
-                    class_id=class_id,
-                    by=st.owner_id,
-                    now=released,
-                )
-            )
-            await uow.assessment.save_report_cards(
-                [
-                    StoredReportCard(
-                        term_id=term_id,
-                        student_id=student_id,
-                        class_id=class_id,
-                        version=1,
-                        data=card,
-                        released_at=released,
-                        visible=True,
-                    )
-                    for student_id, card in cards.items()
-                ]
-            )
-            for student_id, old in by_student.items():
+                seen.add(student_id)
+                await uow.assessment.add_historical(record)
                 added[old.id] = student_id
-            rep.imported += len(cards)
+                rep.imported += 1
         await uow.legacy_ids.remember("report_card", added, st.now)
 
     # ---- fees ----------------------------------------------------------------------------

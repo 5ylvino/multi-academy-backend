@@ -429,6 +429,8 @@ class HistoricalResultRow(Base):
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     voided_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     void_reason: Mapped[str | None] = mapped_column(String(500))
+    #: Set for records brought over from the school's previous system.
+    term_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -436,6 +438,11 @@ class HistoricalResultRow(Base):
             ["school_users.tenant_id", "school_users.id"],
             ondelete="CASCADE",
             name="fk_assessment_historical_results_student",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "term_id"],
+            ["academic_terms.tenant_id", "academic_terms.id"],
+            name="fk_assessment_historical_results_term",
         ),
         ForeignKeyConstraint(
             ["tenant_id", "recorded_by"],
@@ -452,4 +459,12 @@ class HistoricalResultRow(Base):
         CheckConstraint("average IS NULL OR average BETWEEN 0 AND 100", name="average_range"),
         CheckConstraint("(voided_at IS NULL) = (voided_by IS NULL)", name="void_complete"),
         Index("ix_assessment_historical_results_student", "tenant_id", "student_id"),
+        Index(
+            "uq_assessment_historical_results_term",
+            "tenant_id",
+            "student_id",
+            "term_id",
+            unique=True,
+            postgresql_where=text("term_id IS NOT NULL AND voided_at IS NULL"),
+        ),
     )

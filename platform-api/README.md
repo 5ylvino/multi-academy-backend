@@ -885,9 +885,10 @@ MASMS_LEGACY_DSN=... uv run python -m app.presentation.cli legacy-import --schoo
   and is shown without its password in errors. Use a read-only database user.
 - Brings over people, sessions and terms, classes, subjects (with their classes and teachers),
   class lists (into the current session), parent links, attendance, approved report cards
-  (released here as they were, marked `imported`, counting towards cumulative results and
-  promotion) and each student's fee balance (one "brought forward" invoice for what they owed,
-  or credit for money held, both against the `opening_balances` ledger account so they never
+  (as historical results on each student's academic record, linked to the term and subjects here
+  so a mid-session move keeps the cumulative average whole; live report cards are only ones this
+  system released) and each student's fee balance (one "brought forward" invoice for what they
+  owed, or credit for money held, both against the `balances_forward` ledger account so they never
   count as this year's income or cash; voiding or reversing one goes back the same way).
   Balances match the old system's own debtors list: it kept scholarships and refunds beside
   invoices without netting them, so the report lists each active scholarship (to set up again

@@ -792,6 +792,7 @@ class SqlAssessmentRepository:
                     subject=x["subject"],
                     score=None if x.get("score") is None else Decimal(x["score"]),
                     grade=x.get("grade"),
+                    subject_id=UUID(x["subject_id"]) if x.get("subject_id") else None,
                 )
                 for x in r.subjects
             ],
@@ -802,6 +803,7 @@ class SqlAssessmentRepository:
             voided_at=r.voided_at,
             voided_by=r.voided_by,
             void_reason=r.void_reason,
+            term_id=r.term_id,
         )
 
     async def add_historical(self, record: HistoricalResult) -> None:
@@ -819,6 +821,7 @@ class SqlAssessmentRepository:
                 note=record.note,
                 recorded_by=record.recorded_by,
                 recorded_at=record.recorded_at,
+                term_id=record.term_id,
             )
         )
         await self._s.flush()
@@ -835,6 +838,21 @@ class SqlAssessmentRepository:
                 HistoricalResultRow.student_id == student_id,
             )
             .order_by(HistoricalResultRow.recorded_at)
+        )
+        return [self._historical(r) for r in rows]
+
+    async def historical_for_terms(
+        self, term_ids: list[UUID], student_ids: set[UUID]
+    ) -> list[HistoricalResult]:
+        if not term_ids or not student_ids:
+            return []
+        rows = await self._s.scalars(
+            select(HistoricalResultRow).where(
+                HistoricalResultRow.tenant_id == self._tid,
+                HistoricalResultRow.term_id.in_(term_ids),
+                HistoricalResultRow.student_id.in_(student_ids),
+                HistoricalResultRow.voided_at.is_(None),
+            )
         )
         return [self._historical(r) for r in rows]
 

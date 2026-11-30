@@ -185,10 +185,6 @@ def report_card(content: Mapping[str, Any], header: PrintHeader, *, reference: s
         blocks.append(Note("Class teacher's comment", str(comments["class_teacher"])))
     if comments.get("head"):
         blocks.append(Note("Head's comment", str(comments["head"])))
-    if card.get("imported"):
-        blocks.append(
-            Note("Record", "Brought over from the school's previous system as released there.")
-        )
     blocks.append(
         Signatures(
             lines=(

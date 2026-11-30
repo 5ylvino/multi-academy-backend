@@ -413,16 +413,29 @@ class Results:
             )
             if t.starts_on < term.starts_on
         ]
-        earlier: dict[tuple[UUID, UUID], list[Decimal]] = {}
         order = {t: i for i, t in enumerate(earlier_terms)}
-        for card in sorted(
-            await uow.assessment.released_cards(earlier_terms, set(roster)),
-            key=lambda c: order[c.term_id],
-        ):
+        found: list[tuple[int, UUID, UUID, Decimal]] = []
+        covered: set[tuple[UUID, UUID]] = set()
+        for card in await uow.assessment.released_cards(earlier_terms, set(roster)):
+            covered.add((card.term_id, card.student_id))
             for line in card.data["subjects"]:
-                earlier.setdefault((UUID(line["subject_id"]), card.student_id), []).append(
-                    Decimal(line["total"])
+                found.append(
+                    (
+                        order[card.term_id],
+                        UUID(line["subject_id"]),
+                        card.student_id,
+                        Decimal(line["total"]),
+                    )
                 )
+        # Terms from before the school moved here count as an earlier card would.
+        for record in await uow.assessment.historical_for_terms(earlier_terms, set(roster)):
+            if record.term_id is None or (record.term_id, record.student_id) in covered:
+                continue
+            for subject_id, total in record.totals().items():
+                found.append((order[record.term_id], subject_id, record.student_id, total))
+        earlier: dict[tuple[UUID, UUID], list[Decimal]] = {}
+        for _, subject_id, student_id, total in sorted(found, key=lambda f: f[0]):
+            earlier.setdefault((subject_id, student_id), []).append(total)
         policy = await policy_of(uow)
         result = compute(
             students=roster,

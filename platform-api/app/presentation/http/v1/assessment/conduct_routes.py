@@ -90,18 +90,28 @@ class HistoricalRequest(ApiModel):
     note: str = Field(default="", max_length=500)
 
 
+class HistoricalLineResponse(HistoricalLineModel):
+    #: The subject here, on lines brought over from the previous system.
+    subject_id: UUID | None = None
+
+
 class HistoricalResponse(ApiModel):
     id: UUID
     school_name: str
     session_label: str
     term_label: str
     level_label: str
-    subjects: list[HistoricalLineModel]
+    subjects: list[HistoricalLineResponse]
     average: Decimal | None
     note: str
     recorded_at: datetime
     voided: bool
     void_reason: str | None
+    term_id: UUID | None = Field(
+        default=None,
+        description="Set on terms brought over from the school's previous system; these count "
+        "towards the session's cumulative results.",
+    )
 
 
 class VoidRequest(ApiModel):

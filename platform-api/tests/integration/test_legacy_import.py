@@ -285,39 +285,41 @@ async def test_a_school_comes_over_from_the_old_system(
     p3 = next(c for c in classes if c["code"] == "P3")
     assert p3["class_teacher_id"] is not None
 
-    # Old report cards read like any released card, positions worked out across the class.
+    # Old report cards land on each student's academic record as historical results, linked to
+    # the term and subjects here; live report cards stay ones this system released.
     ada_id = await _user_id(owner_dsn, "ada@old.ng")
     old_id = await _user_id(owner_dsn, "old@old.ng")
     listed_cards = await client.get(f"/api/v1/assessment/students/{ada_id}/report-cards", headers=h)
     assert listed_cards.status_code == 200, listed_cards.text
-    (summary,) = listed_cards.json()
-    assert (summary["term_name"], summary["average"], summary["position"], summary["out_of"]) == (
-        "First Term",
-        "70.00",
-        1,
-        2,
+    assert listed_cards.json() == []
+    record = (await client.get(f"/api/v1/assessment/students/{ada_id}/record", headers=h)).json()
+    (old_term,) = record["historical"]
+    assert (old_term["term_label"], old_term["average"]) == ("First Term", "70.00")
+    assert old_term["term_id"] is not None
+    assert "present 58 of 60 days" in old_term["note"]
+    maths = next(x for x in old_term["subjects"] if x["subject"] == "Mathematics")
+    assert (maths["score"], maths["subject_id"] is not None) == ("80.00", True)
+
+    # A move in mid-session keeps the cumulative average whole: the third term's sheet sees the
+    # first term's Mathematics total as an earlier term.
+    p3_id = p3["id"]
+    third = await _term_id(owner_dsn, "Third Term")
+    scope = {"term_id": third, "class_id": p3_id, "subject_id": maths["subject_id"]}
+    sheet = await client.get("/api/v1/assessment/sheet", headers=h, params=scope)
+    assert sheet.status_code == 200, sheet.text
+    parts = [c["id"] for c in sheet.json()["components"]]
+    marks = [{"student_id": str(ada_id), "component_id": part, "score": 1} for part in parts]
+    saved = await client.put(
+        "/api/v1/assessment/sheet/marks", headers=h, json={**scope, "entries": marks}
     )
-    card = (
-        await client.get(
-            f"/api/v1/assessment/students/{ada_id}/report-cards/{summary['term_id']}", headers=h
-        )
-    ).json()
-    assert card["imported"] is True
-    assert card["released"] is True
-    maths = next(x for x in card["subjects"] if x["subject_name"] == "Mathematics")
-    assert (maths["parts"], maths["total"], maths["position"], maths["highest"]) == (
-        {"ca": "30.00", "exam": "50.00"},
-        "80.00",
-        1,
-        "80.00",
+    assert saved.status_code == 200, saved.text
+    board = await client.get(
+        f"/api/v1/assessment/terms/{third}/classes/{p3_id}/broadsheet", headers=h
     )
-    assert card["attendance"]["days"] == 60
-    pdf = await client.post(
-        "/api/v1/documents/report-cards",
-        headers=h,
-        json={"student_id": str(ada_id), "term_id": summary["term_id"]},
-    )
-    assert pdf.status_code in (200, 202), pdf.text
+    assert board.status_code == 200, board.text
+    ada_card = next(c for c in board.json()["cards"] if c["student"]["id"] == str(ada_id))
+    ada_maths = next(x for x in ada_card["subjects"] if x["subject_name"] == "Mathematics")
+    assert ada_maths["earlier_totals"][0] == "80.00"
 
     # Balances brought forward: what Ada owed is one open invoice, the credit is usable money.
     ada_fees = (await client.get(f"/api/v1/finance/students/{ada_id}/statement", headers=h)).json()
@@ -361,6 +363,15 @@ async def _user_id(owner_dsn: str, email: str) -> str:
     try:
         await conn.execute("SELECT set_config('app.rls_bypass', 'on', false)")
         return str(await conn.fetchval("SELECT id FROM school_users WHERE email = $1", email))
+    finally:
+        await conn.close()
+
+
+async def _term_id(owner_dsn: str, name: str) -> str:
+    conn = await asyncpg.connect(owner_dsn)
+    try:
+        await conn.execute("SELECT set_config('app.rls_bypass', 'on', false)")
+        return str(await conn.fetchval("SELECT id FROM academic_terms WHERE name = $1", name))
     finally:
         await conn.close()
 
@@ -702,10 +713,9 @@ async def test_a_phase_1_database_comes_over_whole(
     )
 
     s1 = await _user_id(owner_dsn, "s1@first.ng")
-    (summary,) = (
-        await client.get(f"/api/v1/assessment/students/{s1}/report-cards", headers=h)
-    ).json()
-    assert (summary["average"], summary["position"], summary["out_of"]) == ("70.00", 1, 2)
+    record = (await client.get(f"/api/v1/assessment/students/{s1}/record", headers=h)).json()
+    (old_term,) = record["historical"]
+    assert old_term["average"] == "70.00"
     statement = (await client.get(f"/api/v1/finance/students/{s1}/statement", headers=h)).json()
     assert statement["net_due"]["amount_minor"] == 2_500_000
     trial = (await client.get("/api/v1/finance/ledger/trial-balance", headers=h)).json()

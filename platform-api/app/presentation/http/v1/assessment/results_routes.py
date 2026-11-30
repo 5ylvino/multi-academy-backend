@@ -114,9 +114,6 @@ class ReportCardResponse(ApiModel):
     released: bool = Field(description="False while staff preview marks before release.")
     version: int | None = None
     released_at: datetime | None = None
-    imported: bool = Field(
-        default=False, description="Brought over from the old system as it was released there."
-    )
 
     model_config = ConfigDict(
         extra="forbid",
