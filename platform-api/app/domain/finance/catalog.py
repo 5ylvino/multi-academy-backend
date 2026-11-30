@@ -13,10 +13,8 @@ from app.domain.shared.money import Money, currency_code
 
 MAX_DUE_DAYS = 180
 
-#: Kept as plain codes so finance stays independent of the academics feature. The use cases
-#: check them against the academics enums.
-SCHOOL_LEVELS = frozenset({"nursery", "primary", "secondary"})
-TERM_CODES = frozenset({"first", "second", "third"})
+#: Most terms a session can hold (matches the academics rule; finance stays independent of it).
+MAX_TERM_NUMBER = 6
 
 
 def _name(value: str, field_name: str = "name", max_len: int = 120) -> str:
@@ -124,16 +122,17 @@ class FinanceSettings(Entity):
 class FeeItem(Entity):
     """A charge in the catalog, e.g. "Tuition" or "Bus fare".
 
-    Scope: every class, or one school level, or one class. ``terms`` empty means every term.
+    Scope: every class, or one level, or one class. ``term_numbers`` empty means every term;
+    otherwise the terms by their place in the session (1 for the first term).
     Mandatory items are billed by term billing runs; optional ones are added per student.
     """
 
     tenant_id: UUID
     name: str
     amount: Money
-    school_level: str | None = None
+    grade_level: str | None = None
     class_id: UUID | None = None
-    terms: frozenset[str] = field(default_factory=frozenset)
+    term_numbers: frozenset[int] = field(default_factory=frozenset)
     mandatory: bool = True
     active: bool = True
     created_at: datetime
@@ -145,9 +144,9 @@ class FeeItem(Entity):
         tenant_id: UUID,
         name: str,
         amount: Money,
-        school_level: str | None,
+        grade_level: str | None,
         class_id: UUID | None,
-        terms: frozenset[str],
+        term_numbers: frozenset[int],
         mandatory: bool,
         now: datetime,
     ) -> FeeItem:
@@ -161,9 +160,9 @@ class FeeItem(Entity):
         item.update(
             name=name,
             amount=amount,
-            school_level=school_level,
+            grade_level=grade_level,
             class_id=class_id,
-            terms=terms,
+            term_numbers=term_numbers,
             mandatory=mandatory,
         )
         return item
@@ -173,37 +172,37 @@ class FeeItem(Entity):
         *,
         name: str,
         amount: Money,
-        school_level: str | None,
+        grade_level: str | None,
         class_id: UUID | None,
-        terms: frozenset[str],
+        term_numbers: frozenset[int],
         mandatory: bool,
     ) -> None:
         if amount.amount_minor <= 0:
             raise ValidationFailed(
                 "Enter an amount greater than zero.", details={"field": "amount"}
             )
-        if school_level is not None and school_level not in SCHOOL_LEVELS:
-            raise ValidationFailed("Unknown school level.", details={"field": "school_level"})
-        if not terms <= TERM_CODES:
-            raise ValidationFailed("Unknown term.", details={"field": "terms"})
-        if school_level is not None and class_id is not None:
+        if any(not 1 <= n <= MAX_TERM_NUMBER for n in term_numbers):
+            raise ValidationFailed(
+                f"Terms are numbered 1 to {MAX_TERM_NUMBER}.", details={"field": "term_numbers"}
+            )
+        if grade_level is not None and class_id is not None:
             raise ValidationFailed(
                 "Apply a fee to a level or to one class, not both.", details={"field": "class_id"}
             )
         self.name = _name(name)
         self.amount = amount
-        self.school_level = school_level
+        self.grade_level = grade_level
         self.class_id = class_id
-        self.terms = terms
+        self.term_numbers = term_numbers
         self.mandatory = mandatory
 
-    def applies_to(self, *, class_id: UUID, school_level: str, term: str) -> bool:
+    def applies_to(self, *, class_id: UUID, grade_level: str, term_number: int) -> bool:
         if not self.active:
             return False
-        if self.terms and term not in self.terms:
+        if self.term_numbers and term_number not in self.term_numbers:
             return False
         if self.class_id is not None:
             return self.class_id == class_id
-        if self.school_level is not None:
-            return self.school_level == school_level
+        if self.grade_level is not None:
+            return self.grade_level == grade_level
         return True

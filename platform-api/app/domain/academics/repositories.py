@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from app.domain.academics.grade_levels import GradeLevel
 from app.domain.academics.promotion import Promotion
 from app.domain.academics.sections import Section
 from app.domain.academics.structure import AcademicSession, Enrolment, SchoolClass, Subject, Term
@@ -19,6 +20,10 @@ class AcademicsRepository(Protocol):
     async def list_sessions(self) -> list[AcademicSession]: ...
 
     async def add_term(self, term: Term) -> None: ...
+
+    async def renumber_terms(self, terms: list[Term]) -> None:
+        """Store each term's number and name after the session's terms were re-ordered."""
+        ...
 
     async def get_term(self, term_id: UUID) -> Term | None: ...
 
@@ -121,10 +126,22 @@ class SectionRepository(Protocol):
         """Serialises changes to the school's arrangement of sections and staff assignments."""
         ...
 
-    async def save_arrangement(self, sections: list[Section], removed: list[UUID]) -> None:
-        """Write every section and its levels, and delete the removed sections (their staff
-        must have been moved first)."""
+    async def save_arrangement(
+        self,
+        sections: list[Section],
+        removed: list[UUID],
+        placement: dict[str, UUID] | None = None,
+    ) -> None:
+        """Write every section, move levels to the sections in ``placement`` (level code to
+        section id), and delete the removed sections (their staff and levels must have been
+        moved first)."""
         ...
+
+    async def grade_levels(self, *, include_inactive: bool = False) -> list[GradeLevel]:
+        """The school's levels in order."""
+        ...
+
+    async def save_grade_levels(self, levels: list[GradeLevel]) -> None: ...
 
     async def sections_of(self, user_id: UUID) -> set[UUID]: ...
 

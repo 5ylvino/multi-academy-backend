@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field
 
-from app.presentation.http.v1.schemas import ApiModel, PageMeta
+from app.presentation.http.v1.schemas import ApiModel, LevelCode, PageMeta
 
 MAX_MINOR = 10**12
 
-LevelName = Literal["nursery", "primary", "secondary"]
-TermName = Literal["first", "second", "third"]
 ManualMethod = Literal["cash", "bank_transfer", "pos", "cheque"]
 
 
@@ -55,9 +53,14 @@ class FeeItemRequest(ApiModel):
     name: str = Field(min_length=1, max_length=120)
     amount_minor: int = Field(gt=0, le=MAX_MINOR)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
-    school_level: LevelName | None = None
+    grade_level: LevelCode | None = None
     class_id: UUID | None = None
-    terms: list[TermName] = Field(default_factory=list, max_length=3)
+    term_numbers: list[Annotated[int, Field(ge=1, le=6)]] = Field(
+        default_factory=list,
+        max_length=6,
+        description="The terms the fee is billed in, by their place in the session (1 = first "
+        "term). Empty: every term.",
+    )
     mandatory: bool = True
 
 
@@ -65,9 +68,9 @@ class FeeItemResponse(ApiModel):
     id: UUID
     name: str
     amount: MoneyModel
-    school_level: str | None
+    grade_level: str | None
     class_id: UUID | None
-    terms: list[str]
+    term_numbers: list[int]
     mandatory: bool
     active: bool
     created_at: datetime

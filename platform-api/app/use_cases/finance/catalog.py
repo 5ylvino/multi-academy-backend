@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from app.domain.academics.structure import SchoolLevelCode, TermCode
+from app.domain.academics.grade_levels import check_code
 from app.domain.finance.billing import Scholarship, ScholarshipKind
 from app.domain.finance.catalog import BankAccount, FeeItem, FinanceSettings
 from app.domain.identity.roles import Realm
 from app.domain.shared.errors import NotFound, PermissionDenied, ValidationFailed
 from app.domain.shared.money import Money
+from app.use_cases.academics.grade_levels import require_level
 from app.use_cases.academics.sections import ensure_student_in_scope
 from app.use_cases.finance.common import (
     MoneyView,
@@ -71,9 +72,9 @@ class FeeItemCommand:
     name: str
     amount_minor: int
     currency: str | None
-    school_level: str | None
+    grade_level: str | None
     class_id: UUID | None
-    terms: list[str]
+    term_numbers: list[int]
     mandatory: bool
 
 
@@ -82,9 +83,9 @@ class FeeItemView:
     id: UUID
     name: str
     amount: MoneyView
-    school_level: str | None
+    grade_level: str | None
     class_id: UUID | None
-    terms: list[str]
+    term_numbers: list[int]
     mandatory: bool
     active: bool
     created_at: datetime
@@ -95,9 +96,9 @@ class FeeItemView:
             id=item.id,
             name=item.name,
             amount=MoneyView.of(item.amount),
-            school_level=item.school_level,
+            grade_level=item.grade_level,
             class_id=item.class_id,
-            terms=sorted(item.terms),
+            term_numbers=sorted(item.term_numbers),
             mandatory=item.mandatory,
             active=item.active,
             created_at=item.created_at,
@@ -145,19 +146,7 @@ class ScholarshipView:
 
 
 def _level(value: str | None) -> str | None:
-    if value is None:
-        return None
-    try:
-        return SchoolLevelCode(value).value
-    except ValueError as exc:
-        raise ValidationFailed("Unknown school level.", details={"field": "school_level"}) from exc
-
-
-def _terms(values: list[str]) -> frozenset[str]:
-    try:
-        return frozenset(TermCode(v).value for v in values)
-    except ValueError as exc:
-        raise ValidationFailed("Unknown term.", details={"field": "terms"}) from exc
+    return None if value is None else check_code(value, "grade_level")
 
 
 class FinanceCatalog:
@@ -251,13 +240,15 @@ class FinanceCatalog:
         async with self._uow_factory(Scope.tenant(tenant_id)) as uow:
             settings = await load_settings(uow, tenant_id)
             await self._check_class(uow, cmd.class_id)
+            if cmd.grade_level is not None:
+                await require_level(uow, cmd.grade_level)
             item = FeeItem.create(
                 tenant_id=tenant_id,
                 name=cmd.name,
                 amount=self._amount(settings, cmd),
-                school_level=_level(cmd.school_level),
+                grade_level=_level(cmd.grade_level),
                 class_id=cmd.class_id,
-                terms=_terms(cmd.terms),
+                term_numbers=frozenset(cmd.term_numbers),
                 mandatory=cmd.mandatory,
                 now=self._clock.now(),
             )
@@ -279,12 +270,14 @@ class FinanceCatalog:
                 raise NotFound("Fee item not found.")
             settings = await load_settings(uow, tenant_id)
             await self._check_class(uow, cmd.class_id)
+            if cmd.grade_level is not None:
+                await require_level(uow, cmd.grade_level)
             item.update(
                 name=cmd.name,
                 amount=self._amount(settings, cmd),
-                school_level=_level(cmd.school_level),
+                grade_level=_level(cmd.grade_level),
                 class_id=cmd.class_id,
-                terms=_terms(cmd.terms),
+                term_numbers=frozenset(cmd.term_numbers),
                 mandatory=cmd.mandatory,
             )
             await uow.finance.save_fee_item(item)

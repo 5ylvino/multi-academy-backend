@@ -7,19 +7,20 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
+from app.domain.academics.grade_levels import check_code
 from app.domain.academics.structure import (
     AcademicSession,
     Enrolment,
     EnrolmentStatus,
     SchoolClass,
-    SchoolLevelCode,
     Subject,
     Term,
-    TermCode,
     normalise_code,
+    number_terms,
 )
 from app.domain.identity.roles import Realm, SchoolRole
 from app.domain.shared.errors import Conflict, NotFound, ValidationFailed
+from app.use_cases.academics.grade_levels import require_level
 from app.use_cases.academics.sections import ensure_works_in, scope_of
 from app.use_cases.shared import audit
 from app.use_cases.shared.ports import AuditEntry, Clock, Scope, UnitOfWork, UnitOfWorkFactory
@@ -30,7 +31,7 @@ def _class_fields(school_class: SchoolClass) -> dict[str, Any]:
     return {
         "name": school_class.name,
         "code": school_class.code,
-        "school_level": school_class.school_level.value,
+        "grade_level": school_class.grade_level,
         "capacity": school_class.capacity,
         "class_teacher_id": str(school_class.class_teacher_id)
         if school_class.class_teacher_id
@@ -39,19 +40,16 @@ def _class_fields(school_class: SchoolClass) -> dict[str, Any]:
     }
 
 
-def _level(value: str) -> SchoolLevelCode:
-    try:
-        return SchoolLevelCode(value)
-    except ValueError as exc:
-        raise ValidationFailed("Unknown school level.", details={"field": "school_level"}) from exc
+def _level(value: str) -> str:
+    return check_code(value, "grade_level")
 
 
-async def _ensure_level_offered(uow: UnitOfWork, tenant_id: UUID, level: SchoolLevelCode) -> None:
-    tenant = await uow.tenants.get(tenant_id)
-    if tenant is None or level.value not in {lvl.value for lvl in tenant.school_levels}:
-        raise ValidationFailed(
-            "Your school doesn't offer this level.", details={"field": "school_level"}
-        )
+async def _ensure_level_offered(uow: UnitOfWork, tenant_id: UUID, level: str) -> None:
+    await require_level(uow, level)
+
+
+async def _level_order(uow: UnitOfWork) -> dict[str, int]:
+    return {g.code: g.ordinal for g in await uow.sections.grade_levels(include_inactive=True)}
 
 
 # ---- views -------------------------------------------------------------------------------
@@ -61,7 +59,7 @@ async def _ensure_level_offered(uow: UnitOfWork, tenant_id: UUID, level: SchoolL
 class TermView:
     id: UUID
     session_id: UUID
-    code: str
+    number: int
     name: str
     starts_on: date
     ends_on: date
@@ -69,7 +67,7 @@ class TermView:
 
     @classmethod
     def of(cls, t: Term) -> TermView:
-        return cls(t.id, t.session_id, t.code.value, t.name, t.starts_on, t.ends_on, t.is_current)
+        return cls(t.id, t.session_id, t.number, t.name, t.starts_on, t.ends_on, t.is_current)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +92,7 @@ class ClassView:
     id: UUID
     name: str
     code: str
-    school_level: str
+    grade_level: str
     class_teacher_id: UUID | None
     capacity: int | None
     active: bool
@@ -106,7 +104,7 @@ class ClassView:
             c.id,
             c.name,
             c.code,
-            c.school_level.value,
+            c.grade_level,
             c.class_teacher_id,
             c.capacity,
             c.active,
@@ -119,13 +117,13 @@ class SubjectView:
     id: UUID
     name: str
     code: str
-    school_level: str
+    grade_level: str
     description: str
     active: bool
 
     @classmethod
     def of(cls, s: Subject) -> SubjectView:
-        return cls(s.id, s.name, s.code, s.school_level.value, s.description, s.active)
+        return cls(s.id, s.name, s.code, s.grade_level, s.description, s.active)
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,32 +191,30 @@ class AcademicCalendar:
         actor: Principal,
         *,
         session_id: UUID,
-        code: str,
         name: str | None,
         starts_on: date,
         ends_on: date,
     ) -> TermView:
+        """Add a term to a session. Terms are numbered by date, so adding one before others
+        renumbers them (and renames those still carrying a default name)."""
         actor.require_realm(Realm.SCHOOL)
         actor.require("academic_terms:manage")
-        try:
-            term_code = TermCode(code)
-        except ValueError as exc:
-            raise ValidationFailed(
-                "Term must be first, second or third.", details={"field": "code"}
-            ) from exc
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
             session = await uow.academics.get_session(session_id)
             if session is None:
                 raise NotFound("Session not found.")
-            term = Term.create(
-                session=session, code=term_code, name=name, starts_on=starts_on, ends_on=ends_on
-            )
-            for other in await uow.academics.list_terms(session.id):
-                if other.code is term.code:
-                    raise Conflict("This session already has that term.", details={"field": "code"})
+            term = Term.create(session=session, name=name, starts_on=starts_on, ends_on=ends_on)
+            others = await uow.academics.list_terms(session.id)
+            for other in others:
                 if other.starts_on < term.ends_on and term.starts_on < other.ends_on:
                     raise Conflict("Terms can't overlap.", details={"overlaps": other.name})
+            if name is not None and any(o.name == term.name for o in others):
+                raise Conflict(
+                    "This session already has a term with that name.", details={"field": "name"}
+                )
+            number_terms([*others, term])
             await uow.academics.add_term(term)
+            await uow.academics.renumber_terms(others)
             uow.audit(
                 audit.by(
                     actor,
@@ -226,7 +222,8 @@ class AcademicCalendar:
                     target_type="term",
                     target_id=term.id,
                     session_id=str(session.id),
-                    code=term.code.value,
+                    number=term.number,
+                    name=term.name,
                     starts_on=term.starts_on.isoformat(),
                     ends_on=term.ends_on.isoformat(),
                 )
@@ -252,7 +249,7 @@ class AcademicCalendar:
                     tenant_id=tenant_id,
                     target_type="term",
                     target_id=str(term.id),
-                    metadata={"session_id": str(term.session_id), "code": term.code.value},
+                    metadata={"session_id": str(term.session_id), "number": term.number},
                 )
             )
             await uow.commit()
@@ -274,7 +271,7 @@ class AcademicCalendar:
 class CreateClassCommand:
     name: str
     code: str
-    school_level: str
+    grade_level: str
     capacity: int | None
     class_teacher_id: UUID | None
 
@@ -284,7 +281,7 @@ class ClassesAndSubjects:
         self._uow_factory = uow_factory
 
     async def _ensure_teacher(
-        self, uow: UnitOfWork, teacher_id: UUID | None, level: SchoolLevelCode, field: str
+        self, uow: UnitOfWork, teacher_id: UUID | None, level: str, field: str
     ) -> None:
         if teacher_id is None:
             return
@@ -296,18 +293,18 @@ class ClassesAndSubjects:
         }
         if teacher is None or not (teacher.roles & teaching):
             raise ValidationFailed("Pick a teacher from your school.", details={"field": field})
-        await ensure_works_in(uow, teacher_id, level.value, field)
+        await ensure_works_in(uow, teacher_id, level, field)
 
     async def create_class(self, actor: Principal, cmd: CreateClassCommand) -> ClassView:
         actor.require_realm(Realm.SCHOOL)
         actor.require("classes:create")
         tenant_id = actor.school_tenant_id
-        level = _level(cmd.school_level)
+        level = _level(cmd.grade_level)
         school_class = SchoolClass.create(
             tenant_id=tenant_id,
             name=cmd.name,
             code=cmd.code,
-            school_level=level,
+            grade_level=level,
             capacity=cmd.capacity,
             class_teacher_id=cmd.class_teacher_id,
         )
@@ -347,7 +344,7 @@ class ClassesAndSubjects:
             school_class = await uow.academics.get_class(class_id)
             if school_class is None:
                 raise NotFound("Class not found.")
-            (await scope_of(uow, actor)).require(school_class.school_level)
+            (await scope_of(uow, actor)).require(school_class.grade_level)
             before = _class_fields(school_class)
             if name is not None:
                 school_class.rename(name)
@@ -357,7 +354,7 @@ class ClassesAndSubjects:
                 school_class.class_teacher_id = None
             elif class_teacher_id is not None:
                 await self._ensure_teacher(
-                    uow, class_teacher_id, school_class.school_level, "class_teacher_id"
+                    uow, class_teacher_id, school_class.grade_level, "class_teacher_id"
                 )
                 school_class.class_teacher_id = class_teacher_id
             if active is not None:
@@ -389,26 +386,27 @@ class ClassesAndSubjects:
                 level=level, include_inactive=include_inactive
             )
             scope = await scope_of(uow, actor)
+            order = await _level_order(uow)
         return [
             ClassView.of(c)
-            for c in sorted(classes, key=lambda c: (c.school_level.value, c.code))
-            if scope.covers(c.school_level)
+            for c in sorted(classes, key=lambda c: (order.get(c.grade_level, 999), c.code))
+            if scope.covers(c.grade_level)
         ]
 
     async def create_subject(
-        self, actor: Principal, *, name: str, code: str, school_level: str, description: str
+        self, actor: Principal, *, name: str, code: str, grade_level: str, description: str
     ) -> SubjectView:
         actor.require_realm(Realm.SCHOOL)
         actor.require("subjects:create")
         tenant_id = actor.school_tenant_id
-        level = _level(school_level)
+        level = _level(grade_level)
         subject = Subject.create(
-            tenant_id=tenant_id, name=name, code=code, school_level=level, description=description
+            tenant_id=tenant_id, name=name, code=code, grade_level=level, description=description
         )
         async with self._uow_factory(Scope.tenant(tenant_id)) as uow:
             await _ensure_level_offered(uow, tenant_id, level)
             (await scope_of(uow, actor)).require(level)
-            if await uow.academics.subject_code_exists(subject.code, level.value):
+            if await uow.academics.subject_code_exists(subject.code, level):
                 raise Conflict(
                     "A subject with this code already exists for this level.",
                     details={"field": "code"},
@@ -422,7 +420,7 @@ class ClassesAndSubjects:
                     target_id=subject.id,
                     name=subject.name,
                     code=subject.code,
-                    school_level=subject.school_level.value,
+                    grade_level=subject.grade_level,
                 )
             )
             await uow.commit()
@@ -436,10 +434,11 @@ class ClassesAndSubjects:
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id), read_only=True) as uow:
             subjects = await uow.academics.list_subjects(level=level)
             scope = await scope_of(uow, actor)
+            order = await _level_order(uow)
         return [
             SubjectView.of(s)
-            for s in sorted(subjects, key=lambda s: (s.school_level.value, s.code))
-            if scope.covers(s.school_level)
+            for s in sorted(subjects, key=lambda s: (order.get(s.grade_level, 999), s.code))
+            if scope.covers(s.grade_level)
         ]
 
     async def link_subject(
@@ -458,14 +457,14 @@ class ClassesAndSubjects:
             subject = await uow.academics.get_subject(subject_id)
             if school_class is None or subject is None:
                 raise NotFound("Class or subject not found.")
-            if subject.school_level is not school_class.school_level:
+            if subject.grade_level != school_class.grade_level:
                 raise ValidationFailed(
                     "The subject and class are for different levels.",
                     details={"field": "subject_id"},
                 )
-            (await scope_of(uow, actor)).require(school_class.school_level)
+            (await scope_of(uow, actor)).require(school_class.grade_level)
             if linked:
-                await self._ensure_teacher(uow, teacher_id, school_class.school_level, "teacher_id")
+                await self._ensure_teacher(uow, teacher_id, school_class.grade_level, "teacher_id")
                 await uow.academics.link_subject(class_id, subject_id, teacher_id)
                 school_class.subject_ids.add(subject_id)
             else:
@@ -512,7 +511,7 @@ class Enrolments:
             if school_class is None or not school_class.active:
                 raise NotFound("Class not found.")
             scope = await scope_of(uow, actor)
-            scope.require(school_class.school_level)
+            scope.require(school_class.grade_level)
             student = await uow.users.get(student_id)
             if student is None or SchoolRole.STUDENT.value not in student.roles:
                 raise ValidationFailed(
@@ -525,7 +524,7 @@ class Enrolments:
                 current = await uow.academics.get_class(existing.class_id)
                 if current is not None:
                     # Moving a student out of another section is for whoever covers both.
-                    scope.require(current.school_level)
+                    scope.require(current.grade_level)
                 existing.status = EnrolmentStatus.WITHDRAWN
                 await uow.academics.save_enrolment(existing)
                 uow.audit(
@@ -572,7 +571,7 @@ class Enrolments:
             school_class = await uow.academics.get_class(class_id)
             if school_class is None:
                 raise NotFound("Class not found.")
-            (await scope_of(uow, actor)).require(school_class.school_level)
+            (await scope_of(uow, actor)).require(school_class.grade_level)
             term = await uow.academics.current_term()
             if term is None:
                 return []

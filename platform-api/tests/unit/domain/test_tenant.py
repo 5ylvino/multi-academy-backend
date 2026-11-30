@@ -7,7 +7,7 @@ import pytest
 from app.domain.shared.errors import InvalidStateTransition, TenantUnavailable, ValidationFailed
 from app.domain.shared.value_objects import Slug
 from app.domain.tenancy.events import TenantRegistered, TenantStatusChanged
-from app.domain.tenancy.tenant import SchoolLevel, Tenant, TenantStatus
+from app.domain.tenancy.tenant import Tenant, TenantStatus
 
 NOW = datetime(2026, 11, 27, tzinfo=UTC)
 
@@ -16,7 +16,6 @@ def make_tenant() -> Tenant:
     return Tenant.register(
         name="  Greenfield   Academy ",
         slug=Slug("greenfield"),
-        school_levels=frozenset({SchoolLevel.PRIMARY}),
         country_code="ng",
         contact_email="head@greenfield.ng",
         plan_code="starter",

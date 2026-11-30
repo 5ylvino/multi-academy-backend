@@ -24,7 +24,6 @@ class TenantView:
     status: str
     status_reason: str | None
     plan_code: str
-    school_levels: list[str]
     country_code: str
     contact_email: str
     created_at: datetime
@@ -40,7 +39,6 @@ class TenantView:
             status=tenant.status.value,
             status_reason=tenant.status_reason,
             plan_code=tenant.plan_code,
-            school_levels=sorted(level.value for level in tenant.school_levels),
             country_code=tenant.country_code,
             contact_email=tenant.contact_email,
             created_at=tenant.created_at,

@@ -32,7 +32,7 @@ class ComponentKind(StrEnum):
 class Component:
     id: UUID
     tenant_id: UUID
-    school_level: str
+    grade_level: str
     code: str
     name: str
     kind: ComponentKind
@@ -95,12 +95,12 @@ DEFAULT_SCHEME = (
 
 
 def new_component(
-    *, tenant_id: UUID, school_level: str, spec: ComponentSpec, position: int
+    *, tenant_id: UUID, grade_level: str, spec: ComponentSpec, position: int
 ) -> Component:
     return Component(
         id=new_id(),
         tenant_id=tenant_id,
-        school_level=school_level,
+        grade_level=grade_level,
         code=spec.code,
         name=spec.name,
         kind=spec.kind,

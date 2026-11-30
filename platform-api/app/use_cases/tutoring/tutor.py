@@ -276,7 +276,6 @@ class AiTutor:
         return prompts.tutor_system(
             first_name=learner.first_name,
             topic=session.topic,
-            school_level=session.school_level,
             mode=session.mode,
             weak_topics=[m.topic for m in weakest(known, 4)],
         )
@@ -386,7 +385,7 @@ class AiTutor:
                 learner_id=learner.id,
                 started_by=actor.user_id,
                 topic=ref,
-                school_level=learner.school_level,
+                grade_level=learner.grade_level,
                 subject_id=subject_id,
                 mode=mode,
                 now=now,

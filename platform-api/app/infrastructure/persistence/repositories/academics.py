@@ -14,10 +14,8 @@ from app.domain.academics.structure import (
     Enrolment,
     EnrolmentStatus,
     SchoolClass,
-    SchoolLevelCode,
     Subject,
     Term,
-    TermCode,
 )
 from app.infrastructure.persistence.models.academics import (
     AcademicSessionRow,
@@ -48,7 +46,7 @@ def _term(r: TermRow) -> Term:
         id=r.id,
         tenant_id=r.tenant_id,
         session_id=r.session_id,
-        code=TermCode(r.code),
+        number=r.number,
         name=r.name,
         starts_on=r.starts_on,
         ends_on=r.ends_on,
@@ -62,7 +60,7 @@ def _subject(r: SubjectRow) -> Subject:
         tenant_id=r.tenant_id,
         name=r.name,
         code=r.code,
-        school_level=SchoolLevelCode(r.school_level),
+        grade_level=r.grade_level,
         description=r.description,
         active=r.active,
     )
@@ -154,7 +152,7 @@ class SqlAcademicsRepository:
                 tenant_id=term.tenant_id,
                 id=term.id,
                 session_id=term.session_id,
-                code=term.code.value,
+                number=term.number,
                 name=term.name,
                 starts_on=term.starts_on,
                 ends_on=term.ends_on,
@@ -162,6 +160,14 @@ class SqlAcademicsRepository:
             )
         )
         await self._s.flush()
+
+    async def renumber_terms(self, terms: list[Term]) -> None:
+        for term in terms:
+            await self._s.execute(
+                update(TermRow)
+                .where(TermRow.tenant_id == self._tid, TermRow.id == term.id)
+                .values(number=term.number, name=term.name)
+            )
 
     async def get_term(self, term_id: UUID) -> Term | None:
         row = await self._s.get(TermRow, (self._tid, term_id))
@@ -224,7 +230,7 @@ class SqlAcademicsRepository:
             tenant_id=r.tenant_id,
             name=r.name,
             code=r.code,
-            school_level=SchoolLevelCode(r.school_level),
+            grade_level=r.grade_level,
             class_teacher_id=r.class_teacher_id,
             capacity=r.capacity,
             active=r.active,
@@ -238,7 +244,7 @@ class SqlAcademicsRepository:
                 id=school_class.id,
                 name=school_class.name,
                 code=school_class.code,
-                school_level=school_class.school_level.value,
+                grade_level=school_class.grade_level,
                 class_teacher_id=school_class.class_teacher_id,
                 capacity=school_class.capacity,
                 active=school_class.active,
@@ -270,7 +276,7 @@ class SqlAcademicsRepository:
     async def list_classes(self, *, level: str | None, include_inactive: bool) -> list[SchoolClass]:
         stmt = select(SchoolClassRow).where(SchoolClassRow.tenant_id == self._tid)
         if level:
-            stmt = stmt.where(SchoolClassRow.school_level == level)
+            stmt = stmt.where(SchoolClassRow.grade_level == level)
         if not include_inactive:
             stmt = stmt.where(SchoolClassRow.active)
         rows = list((await self._s.scalars(stmt)).all())
@@ -296,7 +302,7 @@ class SqlAcademicsRepository:
                 id=subject.id,
                 name=subject.name,
                 code=subject.code,
-                school_level=subject.school_level.value,
+                grade_level=subject.grade_level,
                 description=subject.description,
                 active=subject.active,
             )
@@ -310,7 +316,7 @@ class SqlAcademicsRepository:
     async def list_subjects(self, *, level: str | None) -> list[Subject]:
         stmt = select(SubjectRow).where(SubjectRow.tenant_id == self._tid, SubjectRow.active)
         if level:
-            stmt = stmt.where(SubjectRow.school_level == level)
+            stmt = stmt.where(SubjectRow.grade_level == level)
         return [_subject(r) for r in await self._s.scalars(stmt)]
 
     async def subject_code_exists(self, code: str, level: str) -> bool:
@@ -320,7 +326,7 @@ class SqlAcademicsRepository:
                     exists().where(
                         SubjectRow.tenant_id == self._tid,
                         SubjectRow.code == code,
-                        SubjectRow.school_level == level,
+                        SubjectRow.grade_level == level,
                     )
                 )
             )

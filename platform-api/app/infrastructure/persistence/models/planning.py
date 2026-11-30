@@ -112,9 +112,6 @@ class CalendarEventRow(Base):
         ),
         CheckConstraint("ends_on >= starts_on", name="date_order"),
         CheckConstraint("(start_minute IS NULL) = (end_minute IS NULL)", name="both_times_or_none"),
-        CheckConstraint(
-            "levels <@ ARRAY['nursery', 'primary', 'secondary']::varchar[]", name="levels_known"
-        ),
         Index("ix_calendar_events_dates", "tenant_id", "starts_on", "ends_on"),
     )
 

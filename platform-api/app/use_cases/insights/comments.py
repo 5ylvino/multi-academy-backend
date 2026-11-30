@@ -167,7 +167,7 @@ class CommentDrafts:
                 raise PermissionDenied("Only the class teacher writes this comment.")
             if which is Which.HEAD:
                 actor.require(APPROVE)
-                (await scope_of(uow, actor)).require(cls.school_level)
+                (await scope_of(uow, actor)).require(cls.grade_level)
             release = await uow.assessment.get_release(term_id, class_id)
             if release is not None and release.visible:
                 raise InvalidStateTransition(
@@ -205,7 +205,7 @@ class CommentDrafts:
             )
         first = cards[0]
         system = system_prompt(
-            which, level=first["class"]["school_level"], term=first["term"]["name"]
+            which, level=first["class"]["grade_level"], term=first["term"]["name"]
         )
         keyed = {f"s{i}": card for i, card in enumerate(cards, start=1)}
         keys = list(keyed)

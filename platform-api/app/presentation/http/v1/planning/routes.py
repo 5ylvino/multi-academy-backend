@@ -19,7 +19,7 @@ from app.domain.planning.lesson_notes import NoteStatus
 from app.domain.planning.timetable import MAX_PERIODS
 from app.presentation.http.dependencies.auth import SchoolPrincipal
 from app.presentation.http.dependencies.context import UseCasesDep
-from app.presentation.http.v1.schemas import ApiModel
+from app.presentation.http.v1.schemas import LEVEL_PATTERN, ApiModel, LevelCode
 from app.use_cases.academics.promotion import DecisionInput
 from app.use_cases.planning.calendar import EventInput
 from app.use_cases.planning.lesson_notes import NoteInput
@@ -28,7 +28,6 @@ from app.use_cases.planning.timetable import PeriodInput
 router = APIRouter(tags=["planning"])
 
 Time = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", examples=["08:30"])]
-Level = Literal["nursery", "primary", "secondary"]
 
 
 # ---- timetables ----------------------------------------------------------------------------------
@@ -126,7 +125,7 @@ class EventRequest(ApiModel):
     ends_on: date | None = None
     start_time: Time | None = None
     end_time: Time | None = None
-    levels: list[Level] = Field(
+    levels: list[LevelCode] = Field(
         default_factory=list, max_length=3, description="Empty: the whole school."
     )
     description: str | None = Field(default=None, max_length=2000)
@@ -181,7 +180,7 @@ async def school_calendar(
     uc: UseCasesDep,
     start: Annotated[date, Query(alias="from")],
     end: Annotated[date, Query(alias="to")],
-    level: Annotated[Level | None, Query()] = None,
+    level: Annotated[str | None, Query(pattern=LEVEL_PATTERN)] = None,
 ) -> CalendarResponse:
     """Events and term dates in the range (at most 400 days), for the levels you follow."""
     view = await uc.school_calendar.between(principal, starts_on=start, ends_on=end, level=level)
@@ -355,13 +354,25 @@ class StandingModel(ApiModel):
     name: str
     average: Decimal | None
     terms_counted: int
-    suggested: str | None
+    suggested: str | None = Field(
+        description="promote or repeat from the session average against the pass mark; "
+        "graduate instead of promote in the school's last level."
+    )
     decision: PromotionModel | None
+
+
+class NextClassModel(ApiModel):
+    id: UUID
+    name: str
 
 
 class PromotionSheetResponse(ApiModel):
     class_id: UUID
     class_name: str
+    grade_level: str
+    next_level: str | None = Field(description="The level students move up to; null at the last.")
+    next_level_name: str | None
+    next_classes: list[NextClassModel] = Field(description="Active classes of the next level.")
     session_id: UUID
     session_name: str
     pass_mark: Decimal

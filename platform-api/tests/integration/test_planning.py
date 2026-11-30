@@ -28,12 +28,17 @@ PRO = "/api/v1/promotions"
 
 
 async def _class(
-    client: httpx.AsyncClient, sc: dict[str, Any], code: str, *, capacity: int | None = None
+    client: httpx.AsyncClient,
+    sc: dict[str, Any],
+    code: str,
+    *,
+    level: str = "p3",
+    capacity: int | None = None,
 ) -> str:
     r = await client.post(
         f"{ACA}/classes",
         headers=bearer(sc["director"]),
-        json={"name": code, "code": code, "school_level": "primary", "capacity": capacity},
+        json={"name": code, "code": code, "grade_level": level, "capacity": capacity},
     )
     assert r.status_code == 201, r.text
     class_id: str = r.json()["id"]
@@ -88,8 +93,8 @@ async def test_timetable_clashes_and_who_reads_it(
     ]
     assert periods[0]["day_name"] == "Monday"
 
-    # The maths teacher can't be in P4 while teaching P3.
-    p4 = await _class(client, sc, "P4")
+    # The maths teacher can't be in P3B while teaching P3.
+    p4 = await _class(client, sc, "P3B")
     link = await client.put(
         f"{ACA}/classes/{p4}/subjects/{mth}",
         headers=bearer(sc["director"]),
@@ -137,7 +142,7 @@ async def test_timetable_clashes_and_who_reads_it(
     mine = await client.get(f"{TT}/me", headers=bearer(maths))
     assert [(p["class_name"], p["start"]) for p in mine.json()["periods"]] == [
         ("P3", "08:00"),
-        ("P4", "08:40"),
+        ("P3B", "08:40"),
     ]
     ada = await client.get(f"{TT}/me", headers=bearer(sc["s1"]))
     assert ada.json()["class_name"] == "P3"
@@ -178,14 +183,14 @@ async def test_school_calendar(
         "starts_on": str(today + timedelta(days=5)),
         "start_time": "09:00",
         "end_time": "13:00",
-        "levels": ["primary"],
+        "levels": ["p3"],
     }
     seniors = {
         "title": "JSS mock exams",
         "category": "exam",
         "starts_on": str(today + timedelta(days=10)),
         "ends_on": str(today + timedelta(days=14)),
-        "levels": ["secondary"],
+        "levels": ["jss1"],
     }
     ids = {}
     for key, body in (("holiday", holiday), ("sports", sports), ("seniors", seniors)):
@@ -213,7 +218,7 @@ async def test_school_calendar(
     assert [e["title"] for e in chidi.json()["events"]] == ["Independence Day", "JSS mock exams"]
     everyone = await client.get(CAL, headers=bearer(d), params=span)
     assert len(everyone.json()["events"]) == 3
-    senior = await client.get(CAL, headers=bearer(d), params={**span, "level": "secondary"})
+    senior = await client.get(CAL, headers=bearer(d), params={**span, "level": "jss1"})
     assert [e["title"] for e in senior.json()["events"]] == ["Independence Day", "JSS mock exams"]
     too_long = {"from": str(today), "to": str(today + timedelta(days=500))}
     assert (await client.get(CAL, headers=bearer(d), params=too_long)).status_code == 422
@@ -349,7 +354,7 @@ async def test_end_of_session_promotion(
     )
     assert nxt.status_code == 201, nxt.text
     now_s, next_s = sc["session_id"], nxt.json()["id"]
-    p4 = await _class(client, sc, "P4", capacity=1)
+    p4 = await _class(client, sc, "P4", level="p4", capacity=1)
 
     sheet = await client.get(
         f"{PRO}/classes/{p3}",
@@ -361,6 +366,13 @@ async def test_end_of_session_promotion(
     assert (rows["Ada Obi"]["average"], rows["Ada Obi"]["suggested"]) == ("74.50", "repeat")
     assert (rows["Bola Ade"]["average"], rows["Bola Ade"]["suggested"]) == ("75.00", "promote")
     assert rows["Ada Obi"]["terms_counted"] == 1
+    body = sheet.json()
+    assert (body["grade_level"], body["next_level"], body["next_level_name"]) == (
+        "p3",
+        "p4",
+        "Primary 4",
+    )
+    assert body["next_classes"] == [{"id": p4, "name": "P4"}]
     assert (
         await client.get(
             f"{PRO}/classes/{p3}", headers=bearer(sc["teacher"]), params={"session_id": now_s}
@@ -373,7 +385,14 @@ async def test_end_of_session_promotion(
         **base,
         "decisions": [{"student_id": ada, "outcome": "repeat", "to_class_id": p4}],
     }
-    assert (await client.post(url, headers=bearer(principal), json=wrong)).status_code == 422
+    refused = await client.post(url, headers=bearer(principal), json=wrong)
+    assert (refused.status_code, refused.json()["code"]) == (422, "not_the_same_level")
+    sideways = {
+        **base,
+        "decisions": [{"student_id": bola, "outcome": "promote", "to_class_id": p3}],
+    }
+    refused = await client.post(url, headers=bearer(principal), json=sideways)
+    assert (refused.status_code, refused.json()["code"]) == (422, "not_a_later_level")
     stranger = {**base, "decisions": [{"student_id": sc["s3"]["user_id"], "outcome": "leave"}]}
     assert (await client.post(url, headers=bearer(principal), json=stranger)).status_code == 422
     first = await client.post(

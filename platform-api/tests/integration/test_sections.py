@@ -1,5 +1,5 @@
-"""School sections: nursery, primary and secondary kept apart, with their own heads, staff,
-data and features."""
+"""School sections: groups of levels (e.g. Nursery and Primary, Secondary) kept apart, with
+their own heads, staff, data and features."""
 
 from __future__ import annotations
 
@@ -38,16 +38,20 @@ async def _sections(client: httpx.AsyncClient, who: dict[str, Any]) -> list[dict
     return found
 
 
+NURSERY = ["creche", "n1", "n2"]
+PRIMARY = [f"p{n}" for n in range(1, 7)]
+SECONDARY = ["jss1", "jss2", "jss3", "ss1", "ss2", "ss3"]
+
+
 async def test_onboarding_choices(
     client: httpx.AsyncClient, container: Container, mailbox: Mailbox
 ) -> None:
-    levels = ["nursery", "primary", "secondary"]
     merged = await register_and_verify(
-        client, container, mailbox, slug="merged", email="h@merged.ng", school_levels=levels
+        client, container, mailbox, slug="merged", email="h@merged.ng", levels=None
     )
     assert [(s["name"], s["levels"]) for s in await _sections(client, merged)] == [
-        ("Nursery and Primary", ["nursery", "primary"]),
-        ("Secondary", ["secondary"]),
+        ("Nursery and Primary", NURSERY + PRIMARY),
+        ("Secondary", SECONDARY),
     ]
     apart = await register_and_verify(
         client,
@@ -55,35 +59,69 @@ async def test_onboarding_choices(
         mailbox,
         slug="apart",
         email="h@apart.ng",
-        school_levels=levels,
-        nursery_with_primary=False,
+        levels=None,
+        sections=[
+            {"name": "Nursery", "levels": NURSERY},
+            {"name": "Primary", "levels": PRIMARY},
+            {"name": "Junior Secondary", "levels": SECONDARY[:3]},
+            {"name": "Senior Secondary", "levels": SECONDARY[3:]},
+        ],
         per_section_roles=["bursar", "nurse"],
     )
     found = await _sections(client, apart)
-    assert [s["levels"] for s in found] == [["nursery"], ["primary"], ["secondary"]]
-    # Boarding starts on only where there is secondary.
-    assert ["boarding" in s["features"] for s in found] == [False, False, True]
+    assert [s["name"] for s in found] == [
+        "Nursery",
+        "Primary",
+        "Junior Secondary",
+        "Senior Secondary",
+    ]
+    # Boarding starts on only where there is secondary; the AI tutor is off for nursery alone.
+    assert ["boarding" in s["features"] for s in found] == [False, False, True, True]
+    assert ["ai_tutor" in s["features"] for s in found] == [False, True, True, True]
     coverage = await client.get(f"{SEC}/staff-coverage", headers=bearer(apart))
     assert coverage.json() == {"per_section_roles": ["bursar", "nurse"]}
 
     only = await register_and_verify(
-        client, container, mailbox, slug="kiddies", email="h@kid.ng", school_levels=["nursery"]
+        client, container, mailbox, slug="kiddies", email="h@kid.ng", levels=NURSERY
     )
     assert [s["name"] for s in await _sections(client, only)] == ["Nursery"]
     boot = (await client.get("/api/v1/bootstrap", headers=bearer(only))).json()
     assert boot["whole_school"] is True
     assert [s["name"] for s in boot["sections"]] == ["Nursery"]
+    assert [lv["code"] for lv in boot["grade_levels"]] == NURSERY
+
+    british = await register_and_verify(
+        client,
+        container,
+        mailbox,
+        slug="british",
+        email="h@british.ng",
+        levels=None,
+        structure="british",
+    )
+    assert [s["name"] for s in await _sections(client, british)] == [
+        "Primary",
+        "Secondary",
+        "Sixth Form",
+    ]
 
 
 async def test_owner_arrangements_are_checked(
     client: httpx.AsyncClient, container: Container, mailbox: Mailbox
 ) -> None:
     for bad, code in (
-        ([{"levels": ["primary"]}, {"levels": ["primary", "secondary"]}], "level_in_two_sections"),
-        ([{"levels": ["primary"]}], "level_without_section"),
         (
-            [{"levels": ["primary"]}, {"levels": ["secondary"]}, {"levels": ["nursery"]}],
-            "level_not_offered",
+            [{"name": "A", "levels": ["p1"]}, {"name": "B", "levels": ["p1", "jss1"]}],
+            "grade_in_two_sections",
+        ),
+        ([{"name": "A", "levels": ["p1"]}], "grade_without_section"),
+        (
+            [{"name": "A", "levels": ["p1"]}, {"name": "B", "levels": ["jss1", "n1"]}],
+            "grade_not_offered",
+        ),
+        (
+            [{"name": "Same", "levels": ["p1"]}, {"name": "same!", "levels": ["jss1"]}],
+            "section_name_taken",
         ),
     ):
         r = await client.post(
@@ -91,7 +129,7 @@ async def test_owner_arrangements_are_checked(
             json={
                 "school_name": "Bad Academy",
                 "slug": "badacademy",
-                "school_levels": ["primary", "secondary"],
+                "levels": ["p1", "jss1"],
                 "sections": bad,
                 "admin_full_name": "Ngozi Eze",
                 "admin_email": "h@bad.ng",
@@ -105,8 +143,7 @@ async def test_owner_arrangements_are_checked(
         mailbox,
         slug="onehead",
         email="h@onehead.ng",
-        school_levels=["primary", "secondary"],
-        sections=[{"name": "Whole School", "levels": ["primary", "secondary"]}],
+        sections=[{"name": "Whole School", "levels": PRIMARY + SECONDARY}],
     )
     assert [s["name"] for s in await _sections(client, one)] == ["Whole School"]
 
@@ -140,7 +177,7 @@ async def test_heads_and_staff_see_only_their_section(
     parent = await _parent(client, container, mailbox, sc, "split")
 
     # A head must fit the section.
-    for role, level in (("principal", "primary"), ("head_teacher", "secondary")):
+    for role, level in (("principal", "p4"), ("head_teacher", "jss1")):
         wrong = await client.post(
             "/api/v1/users",
             headers=bearer(d),
@@ -230,7 +267,7 @@ async def test_heads_and_staff_see_only_their_section(
 
     # Bootstrap tells the app which sections to show.
     boot = (await client.get("/api/v1/bootstrap", headers=bearer(head))).json()
-    primary = await section_id(client, d, "primary")
+    primary = await section_id(client, d, "p4")
     assert (boot["whole_school"], boot["my_section_ids"]) == (False, [primary])
     mine = (await client.get(f"{SEC}/mine", headers=bearer(principal))).json()
     assert [s["name"] for s in mine["sections"]] == ["Secondary"]
@@ -245,7 +282,7 @@ async def test_per_section_bursar_and_features(
     sc = await _school(client, container, mailbox, "persec")
     d = sc["director"]
     s1, s3 = sc["s1"], sc["s3"]
-    primary = await section_id(client, d, "primary")
+    primary = await section_id(client, d, "p4")
 
     # The owner moves the bursar to per-section working; the existing bursar must be placed.
     moved = await client.put(
@@ -297,7 +334,7 @@ async def test_per_section_bursar_and_features(
     subject = await client.post(
         f"{ACA}/subjects",
         headers=bearer(d),
-        json={"name": "Mathematics", "code": "MTH", "school_level": "primary"},
+        json={"name": "Mathematics", "code": "MTH", "grade_level": "p4"},
     )
     await client.put(
         f"{ACA}/classes/{sc['classes']['P3']}/subjects/{subject.json()['id']}",
@@ -325,7 +362,7 @@ async def test_rearranging_sections(
         mailbox,
         slug="rearr",
         email="h@rearr.ng",
-        school_levels=["nursery", "primary", "secondary"],
+        levels=None,
     )
     head = await _member(
         client,
@@ -337,8 +374,8 @@ async def test_rearranging_sections(
         role="head_teacher",
         name="Hana Head",
     )
-    basic = await section_id(client, d, "primary")
-    secondary = await section_id(client, d, "secondary")
+    basic = await section_id(client, d, "p4")
+    secondary = await section_id(client, d, "jss1")
 
     # Nursery leaves primary and gets its own section; the head stays with primary.
     split = await client.put(
@@ -346,9 +383,9 @@ async def test_rearranging_sections(
         headers=bearer(d),
         json={
             "sections": [
-                {"name": "Nursery", "levels": ["nursery"]},
-                {"id": basic, "levels": ["primary"]},
-                {"id": secondary, "levels": ["secondary"]},
+                {"name": "Nursery", "levels": NURSERY},
+                {"id": basic, "name": "Primary", "levels": PRIMARY},
+                {"id": secondary, "levels": SECONDARY},
             ]
         },
     )
@@ -365,20 +402,20 @@ async def test_rearranging_sections(
         headers=bearer(d),
         json={
             "sections": [
-                {"id": basic, "levels": ["nursery", "primary"]},
-                {"id": secondary, "levels": ["secondary"]},
+                {"id": basic, "name": "Nursery and Primary", "levels": NURSERY + PRIMARY},
+                {"id": secondary, "levels": SECONDARY},
             ]
         },
     )
     assert [s["name"] for s in merged.json()] == ["Nursery and Primary", "Secondary"]
-    # A principal can't be left heading a section without secondary.
+    # A head teacher can't be left heading a section with only secondary levels.
     clash = await client.put(
         SEC,
         headers=bearer(d),
         json={
             "sections": [
-                {"id": basic, "levels": ["nursery", "primary", "secondary"]},
-                {"id": secondary, "levels": []},
+                {"id": basic, "levels": SECONDARY},
+                {"id": secondary, "levels": NURSERY + PRIMARY},
             ]
         },
     )

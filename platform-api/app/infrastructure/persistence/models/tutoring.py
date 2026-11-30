@@ -62,7 +62,7 @@ class TutorSessionRow(Base):
     grade: Mapped[str] = mapped_column(String(40))
     subject: Mapped[str] = mapped_column(String(80))
     topic: Mapped[str] = mapped_column(String(160))
-    school_level: Mapped[str] = mapped_column(String(16))
+    grade_level: Mapped[str] = mapped_column(String(16))
     subject_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     mode: Mapped[str] = mapped_column(String(12))
     status: Mapped[str] = mapped_column(String(8))
@@ -243,11 +243,7 @@ class TutorProfileRow(Base):
         CheckConstraint("fee_minor BETWEEN 0 AND 10000000", name="fee_range"),
         CheckConstraint("cardinality(subject_ids) BETWEEN 1 AND 15", name="subject_count"),
         CheckConstraint("cardinality(specialisations) <= 10", name="specialisation_count"),
-        CheckConstraint(
-            "levels <@ ARRAY['nursery', 'primary', 'secondary']::varchar[] "
-            "AND cardinality(levels) >= 1",
-            name="levels_known",
-        ),
+        CheckConstraint("cardinality(levels) BETWEEN 1 AND 30", name="levels_present"),
         CheckConstraint(
             "modes <@ ARRAY['in_person', 'online']::varchar[] AND cardinality(modes) >= 1",
             name="modes_known",

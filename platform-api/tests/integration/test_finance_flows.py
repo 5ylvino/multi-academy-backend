@@ -52,7 +52,7 @@ async def _member(
     otherwise the section holding ``level`` (primary by default)."""
     body: dict[str, Any] = {"email": email, "full_name": name, "roles": [role]}
     if role in SECTION_ROLES:
-        want = "secondary" if role in {"principal", "vice_principal"} else (level or "primary")
+        want = "jss1" if role in {"principal", "vice_principal"} else (level or "p4")
         body["section_ids"] = [await section_id(client, director, want)]
     r = await client.post("/api/v1/users", headers=bearer(director), json=body)
     assert r.status_code == 201, r.text
@@ -86,7 +86,6 @@ async def _school(
         f"{ACA}/sessions/{s.json()['id']}/terms",
         headers=h,
         json={
-            "code": "first",
             "starts_on": str(today - timedelta(days=30)),
             "ends_on": str(today + timedelta(days=60)),
         },
@@ -108,11 +107,11 @@ async def _school(
             client, container, mailbox, d, slug=slug, email=f"{key}@{slug}.ng", role=role, name=name
         )
     classes = {}
-    for code, level in (("P3", "primary"), ("JSS1", "secondary")):
+    for code, level in (("P3", "p3"), ("JSS1", "jss1")):
         k = await client.post(
             f"{ACA}/classes",
             headers=h,
-            json={"name": code, "code": code, "school_level": level},
+            json={"name": code, "code": code, "grade_level": level},
         )
         assert k.status_code == 201, k.text
         classes[code] = k.json()["id"]
@@ -189,10 +188,10 @@ async def test_term_billing_payments_credit_and_refunds(
     assert settings.json()["default_due_days"] == 14
     assert settings.json()["currency_locked"] is False
 
-    await _fee(client, b, name="Tuition", amount_minor=10_000_000, school_level="primary")
-    await _fee(client, b, name="Senior tuition", amount_minor=15_000_000, school_level="secondary")
-    await _fee(client, b, name="Development levy", amount_minor=2_000_000, terms=["first"])
-    await _fee(client, b, name="Levy next term", amount_minor=1_000_000, terms=["second"])
+    await _fee(client, b, name="Tuition", amount_minor=10_000_000, grade_level="p3")
+    await _fee(client, b, name="Senior tuition", amount_minor=15_000_000, grade_level="jss1")
+    await _fee(client, b, name="Development levy", amount_minor=2_000_000, term_numbers=[1])
+    await _fee(client, b, name="Levy next term", amount_minor=1_000_000, term_numbers=[2])
     bus = await _fee(client, b, name="School bus", amount_minor=3_000_000, mandatory=False)
     wrong_currency = await client.post(
         f"{FIN}/fee-items",

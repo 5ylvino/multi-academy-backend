@@ -54,7 +54,7 @@ async def _gradebook_school(
         s = await client.post(
             f"{ACA}/subjects",
             headers=bearer(d),
-            json={"name": name, "code": code, "school_level": "primary"},
+            json={"name": name, "code": code, "grade_level": "p3"},
         )
         assert s.status_code == 201, s.text
         subjects[code] = s.json()["id"]
@@ -73,7 +73,7 @@ async def test_scheme_and_scale(
 ) -> None:
     sc = await _gradebook_school(client, container, mailbox, "scheme")
     d, maths = sc["director"], sc["maths"]
-    default = (await client.get(f"{AS}/schemes/primary", headers=bearer(maths))).json()
+    default = (await client.get(f"{AS}/schemes/p3", headers=bearer(maths))).json()
     assert [(c["code"], c["max_score"]) for c in default["components"]] == [
         ("note", 10),
         ("test_1", 15),
@@ -87,32 +87,30 @@ async def test_scheme_and_scale(
         {"code": "exam", "name": "Examination", "kind": "exam", "max_score": 60},
     ]
     assert (
-        await client.put(f"{AS}/schemes/primary", headers=bearer(maths), json={"components": parts})
+        await client.put(f"{AS}/schemes/p3", headers=bearer(maths), json={"components": parts})
     ).status_code == 403
-    short = await client.put(
-        f"{AS}/schemes/primary", headers=bearer(d), json={"components": parts[:2]}
-    )
+    short = await client.put(f"{AS}/schemes/p3", headers=bearer(d), json={"components": parts[:2]})
     assert short.json()["code"] == "scheme_not_100"
-    saved = await client.put(f"{AS}/schemes/primary", headers=bearer(d), json={"components": parts})
+    saved = await client.put(f"{AS}/schemes/p3", headers=bearer(d), json={"components": parts})
     assert saved.status_code == 200, saved.text
     assert [c["code"] for c in saved.json()["components"]] == ["ca_1", "ca_2", "exam"]
-    assert (await client.get(f"{AS}/schemes/secondary", headers=bearer(d))).json()["components"]
+    assert (await client.get(f"{AS}/schemes/jss1", headers=bearer(d))).json()["components"]
 
-    scale = (await client.get(f"{AS}/scales/primary", headers=bearer(sc["s1"]))).json()
+    scale = (await client.get(f"{AS}/scales/p3", headers=bearer(sc["s1"]))).json()
     assert scale[0] == {"grade": "A", "remark": "Distinction", "min_score": 70, "max_score": 100}
     gap = [
         {"grade": "A", "remark": "Excellent", "min_score": 75, "max_score": 100},
         {"grade": "F", "remark": "Fail", "min_score": 0, "max_score": 70},
     ]
-    assert (
-        await client.put(f"{AS}/scales/primary", headers=bearer(d), json={"bands": gap})
-    ).json()["code"] == "scale_gap"
+    assert (await client.put(f"{AS}/scales/p3", headers=bearer(d), json={"bands": gap})).json()[
+        "code"
+    ] == "scale_gap"
     ok = [
         {"grade": "f", "remark": "Fail", "min_score": 0, "max_score": 49},
         {"grade": "p", "remark": "Pass", "min_score": 50, "max_score": 74},
         {"grade": "a", "remark": "Excellent", "min_score": 75, "max_score": 100},
     ]
-    stored = await client.put(f"{AS}/scales/primary", headers=bearer(d), json={"bands": ok})
+    stored = await client.put(f"{AS}/scales/p3", headers=bearer(d), json={"bands": ok})
     assert [b["grade"] for b in stored.json()] == ["A", "P", "F"]
     log = await client.get(
         "/api/v1/audit-events", headers=bearer(d), params={"action": "assessment."}
@@ -187,7 +185,7 @@ async def test_marks_to_approval(
 
     # The scheme is now fixed for the term.
     locked = await client.put(
-        f"{AS}/schemes/primary",
+        f"{AS}/schemes/p3",
         headers=bearer(sc["director"]),
         json={"components": [{"code": "exam", "name": "Exam", "kind": "exam", "max_score": 100}]},
     )

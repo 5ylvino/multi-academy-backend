@@ -166,7 +166,7 @@ class Gradebook:
             pairs = []
             for sheet in await uow.assessment.sheets(term_id=term.id, status=SheetStatus.SUBMITTED):
                 cls = await uow.academics.get_class(sheet.class_id)
-                if cls is not None and scope.covers(cls.school_level):
+                if cls is not None and scope.covers(cls.grade_level):
                     teacher = await uow.academics.subject_teacher(cls.id, sheet.subject_id)
                     pairs.append((cls, sheet.subject_id, teacher))
             return await self._summaries(uow, term, pairs)
@@ -198,7 +198,7 @@ class Gradebook:
             _may_edit(actor, teacher)
             sheet = await self._open_sheet(uow, term, cls, subject_id, now)
             sheet.touch(now)
-            components = {c.id: c for c in await scheme_for(uow, tenant_id, cls.school_level.value)}
+            components = {c.id: c for c in await scheme_for(uow, tenant_id, cls.grade_level)}
             roster = {e.student_id for e in await uow.academics.roster(cls.id, term.session_id)}
             exempt = await uow.assessment.exemptions(sheet.id)
             current = {
@@ -338,7 +338,7 @@ class Gradebook:
                     tenant_id, roles=_LEADER_ROLES, capability=APPROVE
                 )
                 # Only the leaders of this class's section are told.
-                if (await scope_for(uow, person.id, person.roles)).covers(cls.school_level)
+                if (await scope_for(uow, person.id, person.roles)).covers(cls.grade_level)
             ]
             await uow.communication.notify(
                 [
@@ -393,7 +393,7 @@ class Gradebook:
         now = self._clock.now()
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
             sheet, term, cls, teacher = await self._load(uow, actor, sheet_id)
-            (await scope_of(uow, actor)).require(cls.school_level)
+            (await scope_of(uow, actor)).require(cls.grade_level)
             submitter = sheet.submitted_by
             sheet.approve(by=actor.user_id, now=now)
             await uow.assessment.save_sheet(sheet)
@@ -416,7 +416,7 @@ class Gradebook:
         now = self._clock.now()
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
             sheet, term, cls, teacher = await self._load(uow, actor, sheet_id)
-            (await scope_of(uow, actor)).require(cls.school_level)
+            (await scope_of(uow, actor)).require(cls.grade_level)
             submitter = sheet.submitted_by
             sheet.send_back(note=note, now=now)
             await uow.assessment.save_sheet(sheet)
@@ -440,7 +440,7 @@ class Gradebook:
         now = self._clock.now()
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
             sheet, term, cls, teacher = await self._load(uow, actor, sheet_id)
-            (await scope_of(uow, actor)).require(cls.school_level)
+            (await scope_of(uow, actor)).require(cls.grade_level)
             submitter = sheet.submitted_by
             release = await uow.assessment.get_release(term.id, cls.id)
             if release is not None and release.visible:
@@ -491,7 +491,7 @@ class Gradebook:
         term = await _term(uow, sheet.term_id)
         cls = await _class(uow, sheet.class_id)
         await in_section(uow, actor, cls)
-        await require_feature(uow, cls.school_level, SectionFeature.GRADEBOOK)
+        await require_feature(uow, cls.grade_level, SectionFeature.GRADEBOOK)
         teacher = await uow.academics.subject_teacher(cls.id, sheet.subject_id)
         return sheet, term, cls, teacher
 
@@ -533,7 +533,7 @@ class Gradebook:
         teacher: UUID | None,
         sheet: ScoreSheet | None,
     ) -> SheetView:
-        components = await scheme_for(uow, cls.tenant_id, cls.school_level.value)
+        components = await scheme_for(uow, cls.tenant_id, cls.grade_level)
         roster = await uow.academics.roster(cls.id, term.session_id)
         marks = await uow.assessment.marks(sheet.id) if sheet else []
         exempt = await uow.assessment.exemptions(sheet.id) if sheet else set()
@@ -600,7 +600,7 @@ class Gradebook:
         components_by_level: dict[str, list[Component]] = {}
         names = await uow.users.school_names({t for _, _, t in pairs if t})
         for cls, subject_id, teacher in pairs:
-            level = cls.school_level.value
+            level = cls.grade_level
             if level not in components_by_level:
                 components_by_level[level] = await uow.assessment.components(level)
             parts = len(components_by_level[level])
@@ -685,7 +685,7 @@ async def _class(uow: UnitOfWork, class_id: UUID) -> SchoolClass:
 
 async def in_section(uow: UnitOfWork, actor: Principal, cls: SchoolClass) -> None:
     """Leaders act only on their own section's classes; teachers on the classes they teach."""
-    if (await scope_of(uow, actor)).covers(cls.school_level):
+    if (await scope_of(uow, actor)).covers(cls.grade_level):
         return
     if cls.class_teacher_id == actor.user_id or await uow.academics.teaches_class(
         actor.user_id, cls.id
@@ -700,7 +700,7 @@ async def _term_and_class(
     term = await _term(uow, term_id)
     cls = await _class(uow, class_id)
     await in_section(uow, actor, cls)
-    await require_feature(uow, cls.school_level, SectionFeature.GRADEBOOK)
+    await require_feature(uow, cls.grade_level, SectionFeature.GRADEBOOK)
     if subject_id not in cls.subject_ids:
         raise NotFound("This class doesn't take that subject.")
     return term, cls

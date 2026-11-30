@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from app.domain.academics.sections import ordered
 from app.domain.identity.roles import Realm
 from app.domain.shared.errors import TenantUnavailable
 from app.use_cases.academics.sections import scope_of
@@ -22,7 +21,8 @@ class SchoolBootstrap:
     slug: str
     status: str
     plan_code: str
-    school_levels: list[str]
+    #: The school's levels in order, each with its section.
+    grade_levels: list[BootstrapLevel]
     timezone: str
     config_version: int
     features: dict[str, bool]
@@ -35,6 +35,14 @@ class SchoolBootstrap:
     whole_school: bool
     #: The sections this person works in (every section when whole_school).
     my_section_ids: list[UUID]
+
+
+@dataclass(frozen=True, slots=True)
+class BootstrapLevel:
+    code: str
+    name: str
+    stage: str
+    section_id: UUID
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,18 +86,19 @@ class GetSchoolBootstrap:
             profile = {
                 "name": tenant.name,
                 "slug": tenant.slug.value,
-                "school_levels": sorted(level.value for level in tenant.school_levels),
             }
             await self._cache.set_json(profile_key, profile, self.PROFILE_TTL_SECONDS)
 
         async with self._uow_factory(Scope.tenant(tenant_id), read_only=True) as uow:
             all_sections = await uow.sections.list_sections()
+            levels = await uow.sections.grade_levels()
             scope = await scope_of(uow, principal)
+        position = {g.code: g.ordinal for g in levels}
         sections = [
             BootstrapSection(
                 id=sec.id,
                 name=sec.name,
-                levels=[lvl.value for lvl in ordered(sec.levels)],
+                levels=sorted(sec.levels, key=lambda c: position.get(c, 999)),
                 features=sorted(f.value for f in sec.features),
             )
             for sec in all_sections
@@ -108,7 +117,9 @@ class GetSchoolBootstrap:
             slug=str(profile["slug"]),
             status=runtime.status,
             plan_code=runtime.plan_code,
-            school_levels=[str(level) for level in profile["school_levels"]],
+            grade_levels=[
+                BootstrapLevel(g.code, g.name, g.stage.value, g.section_id) for g in levels
+            ],
             timezone=runtime.timezone,
             config_version=runtime.config_version,
             features=features,

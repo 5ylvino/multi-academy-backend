@@ -23,11 +23,12 @@ from app.presentation.http.v1.academics.schemas import (
     TermResponse,
     UpdateClassRequest,
 )
+from app.presentation.http.v1.schemas import LEVEL_PATTERN
 from app.use_cases.academics.structure import CreateClassCommand
 
 router = APIRouter(prefix="/academics", tags=["academics"])
 
-LevelQuery = Annotated[str | None, Query(pattern="^(nursery|primary|secondary)$")]
+LevelQuery = Annotated[str | None, Query(pattern=LEVEL_PATTERN)]
 
 
 # ---- calendar ----------------------------------------------------------------------------
@@ -60,7 +61,6 @@ async def add_term(
     view = await uc.academic_calendar.add_term(
         principal,
         session_id=session_id,
-        code=body.code,
         name=body.name,
         starts_on=body.starts_on,
         ends_on=body.ends_on,
@@ -102,7 +102,7 @@ async def create_class(
         CreateClassCommand(
             name=body.name,
             code=body.code,
-            school_level=body.school_level,
+            grade_level=body.grade_level,
             capacity=body.capacity,
             class_teacher_id=body.class_teacher_id,
         ),
@@ -171,7 +171,7 @@ async def create_subject(
         principal,
         name=body.name,
         code=body.code,
-        school_level=body.school_level,
+        grade_level=body.grade_level,
         description=body.description,
     )
     return SubjectResponse.model_validate(view)

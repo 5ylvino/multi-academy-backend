@@ -53,7 +53,7 @@ class SlipResponse(ApiModel):
     title: str
     details: str
     kind: str
-    school_level: str
+    grade_level: str
     class_ids: list[UUID]
     event_on: date | None
     respond_by: datetime

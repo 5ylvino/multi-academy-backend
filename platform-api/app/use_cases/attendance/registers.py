@@ -83,11 +83,11 @@ async def _may_take(uow: UnitOfWork, actor: Principal, class_id: UUID) -> None:
     school_class = await uow.academics.get_class(class_id)
     if school_class is None:
         raise NotFound("Class not found.")
-    await require_feature(uow, school_class.school_level, SectionFeature.ATTENDANCE)
+    await require_feature(uow, school_class.grade_level, SectionFeature.ATTENDANCE)
     if await uow.academics.teaches_class(actor.user_id, class_id):
         return
     if actor.permissions.allows("student_attendance:view_all"):
-        (await scope_of(uow, actor)).require(school_class.school_level)
+        (await scope_of(uow, actor)).require(school_class.grade_level)
         return
     raise PermissionDenied("You can only take the register for classes you teach.")
 
@@ -301,7 +301,7 @@ class StudentRegisters:
                     scope = await scope_of(uow, actor)
                     school_class = await uow.academics.get_class(class_id) if class_id else None
                     if not scope.whole_school and (
-                        school_class is None or not scope.covers(school_class.school_level)
+                        school_class is None or not scope.covers(school_class.grade_level)
                     ):
                         raise PermissionDenied(
                             "This student is in another section of the school.",

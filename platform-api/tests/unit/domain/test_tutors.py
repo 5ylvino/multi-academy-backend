@@ -71,7 +71,7 @@ def test_profile_cleans_and_starts_pending() -> None:
     "over",
     [
         {"subject_ids": set()},
-        {"levels": {"college"}},
+        {"levels": {"Not A Code!"}},
         {"modes": set()},
         {"fee_minor": -1},
         {"headline": "  "},

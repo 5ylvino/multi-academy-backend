@@ -122,14 +122,14 @@ class AtRisk:
             cls = await uow.academics.get_class(class_id)
             if cls is None:
                 raise NotFound("Class not found.")
-            if cls.class_teacher_id == actor.user_id or (leader and scope.covers(cls.school_level)):
+            if cls.class_teacher_id == actor.user_id or (leader and scope.covers(cls.grade_level)):
                 return [cls]
             raise PermissionDenied("For the class teacher and the section's leaders.")
         classes = await uow.academics.list_classes(level=None, include_inactive=False)
         mine = [
             c
             for c in classes
-            if c.class_teacher_id == actor.user_id or (leader and scope.covers(c.school_level))
+            if c.class_teacher_id == actor.user_id or (leader and scope.covers(c.grade_level))
         ]
         if not mine and not leader:
             raise PermissionDenied("For class teachers and school leaders.")

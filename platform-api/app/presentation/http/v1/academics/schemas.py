@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
 
-from app.presentation.http.v1.schemas import ApiModel
-
-SchoolLevelName = Literal["nursery", "primary", "secondary"]
-TermCodeName = Literal["first", "second", "third"]
+from app.presentation.http.v1.schemas import ApiModel, LevelCode
 
 
 class CreateSessionRequest(ApiModel):
@@ -21,8 +17,12 @@ class CreateSessionRequest(ApiModel):
 
 
 class CreateTermRequest(ApiModel):
-    code: TermCodeName
-    name: str | None = Field(default=None, max_length=64)
+    name: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Left out: 'First Term', 'Second Term', ... by the term's place in the "
+        "session.",
+    )
     starts_on: date
     ends_on: date
 
@@ -30,7 +30,7 @@ class CreateTermRequest(ApiModel):
 class TermResponse(ApiModel):
     id: UUID
     session_id: UUID
-    code: str
+    number: int = Field(description="The term's place in its session, by date (1 = first).")
     name: str
     starts_on: date
     ends_on: date
@@ -49,7 +49,7 @@ class SessionResponse(ApiModel):
 class CreateClassRequest(ApiModel):
     name: str = Field(min_length=1, max_length=120)
     code: str = Field(min_length=1, max_length=32)
-    school_level: SchoolLevelName
+    grade_level: LevelCode
     capacity: int | None = Field(default=None, ge=1, le=1000)
     class_teacher_id: UUID | None = None
 
@@ -67,7 +67,7 @@ class ClassResponse(ApiModel):
     id: UUID
     name: str
     code: str
-    school_level: str
+    grade_level: str
     class_teacher_id: UUID | None
     capacity: int | None
     active: bool
@@ -77,7 +77,7 @@ class ClassResponse(ApiModel):
 class CreateSubjectRequest(ApiModel):
     name: str = Field(min_length=1, max_length=120)
     code: str = Field(min_length=1, max_length=32)
-    school_level: SchoolLevelName
+    grade_level: LevelCode
     description: str = Field(default="", max_length=2000)
 
 
@@ -85,7 +85,7 @@ class SubjectResponse(ApiModel):
     id: UUID
     name: str
     code: str
-    school_level: str
+    grade_level: str
     description: str
     active: bool
 

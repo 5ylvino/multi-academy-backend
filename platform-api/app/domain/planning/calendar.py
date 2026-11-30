@@ -15,8 +15,8 @@ from app.domain.planning.timetable import minutes
 from app.domain.shared.entity import Entity
 from app.domain.shared.errors import Conflict, ValidationFailed
 from app.domain.shared.ids import new_id
+from app.domain.shared.levels import level_codes
 
-LEVELS = frozenset({"nursery", "primary", "secondary"})
 MAX_SPAN = timedelta(days=120)
 
 
@@ -121,10 +121,7 @@ class CalendarEvent(Entity):
             )
         if last - starts_on > MAX_SPAN:
             raise ValidationFailed("Keep an event to 120 days.", details={"field": "ends_on"})
-        if not levels <= LEVELS:
-            raise ValidationFailed(
-                "Pick nursery, primary or secondary.", details={"field": "levels"}
-            )
+        levels = level_codes(levels)
         begin = minutes(start_time) if start_time else None
         end = minutes(end_time) if end_time else None
         if (begin is None) != (end is None):

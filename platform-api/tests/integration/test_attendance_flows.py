@@ -71,7 +71,6 @@ async def _school(
         f"{ACA}/sessions/{s.json()['id']}/terms",
         headers=h,
         json={
-            "code": "first",
             "starts_on": str(today - timedelta(days=30)),
             "ends_on": str(today + timedelta(days=60)),
         },
@@ -113,7 +112,7 @@ async def _school(
         json={
             "name": "Primary 3",
             "code": "P3",
-            "school_level": "primary",
+            "grade_level": "p4",
             "class_teacher_id": teacher["user_id"],
         },
     )

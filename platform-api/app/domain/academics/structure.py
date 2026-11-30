@@ -33,16 +33,15 @@ def _name(value: str, field_name: str = "name", max_len: int = 120) -> str:
     return clean
 
 
-class SchoolLevelCode(StrEnum):
-    NURSERY = "nursery"
-    PRIMARY = "primary"
-    SECONDARY = "secondary"
+#: Most terms a session can hold. Nigerian schools run three; the limit leaves room for other
+#: calendars without letting a typo create dozens.
+MAX_TERMS = 6
+_ORDINALS = ("First", "Second", "Third", "Fourth", "Fifth", "Sixth")
 
 
-class TermCode(StrEnum):
-    FIRST = "first"
-    SECOND = "second"
-    THIRD = "third"
+def default_term_name(number: int) -> str:
+    """'First Term', 'Second Term', ... for the term's place in its session."""
+    return f"{_ORDINALS[number - 1]} Term" if 1 <= number <= MAX_TERMS else f"Term {number}"
 
 
 @dataclass(kw_only=True, eq=False)
@@ -78,9 +77,12 @@ class AcademicSession(AggregateRoot):
 
 @dataclass(kw_only=True, eq=False)
 class Term(Entity):
+    """A teaching period of a session. Terms are ordered by their dates; ``number`` is the term's
+    place in the session (1 for the first), kept in step whenever a term is added."""
+
     tenant_id: UUID
     session_id: UUID
-    code: TermCode
+    number: int
     name: str
     starts_on: date
     ends_on: date
@@ -91,7 +93,6 @@ class Term(Entity):
         cls,
         *,
         session: AcademicSession,
-        code: TermCode,
         name: str | None,
         starts_on: date,
         ends_on: date,
@@ -108,11 +109,26 @@ class Term(Entity):
             id=new_id(),
             tenant_id=session.tenant_id,
             session_id=session.id,
-            code=code,
-            name=_name(name or f"{code.value.title()} Term", max_len=64),
+            number=0,  # placed by number_terms() once the session's terms are known
+            name=_name(name, max_len=64) if name else "",
             starts_on=starts_on,
             ends_on=ends_on,
         )
+
+
+def number_terms(terms: list[Term]) -> list[Term]:
+    """Order a session's terms by date and number them 1, 2, 3. Terms without a chosen name get
+    the default for their place."""
+    ordered = sorted(terms, key=lambda t: t.starts_on)
+    if len(ordered) > MAX_TERMS:
+        raise ValidationFailed(
+            f"A session can have at most {MAX_TERMS} terms.", code="too_many_terms"
+        )
+    for i, term in enumerate(ordered, start=1):
+        if not term.name or term.name == default_term_name(term.number):
+            term.name = default_term_name(i)
+        term.number = i
+    return ordered
 
 
 @dataclass(kw_only=True, eq=False)
@@ -120,7 +136,7 @@ class SchoolClass(Entity):
     tenant_id: UUID
     name: str
     code: str
-    school_level: SchoolLevelCode
+    grade_level: str
     class_teacher_id: UUID | None = None
     capacity: int | None = None
     active: bool = True
@@ -133,7 +149,7 @@ class SchoolClass(Entity):
         tenant_id: UUID,
         name: str,
         code: str,
-        school_level: SchoolLevelCode,
+        grade_level: str,
         capacity: int | None,
         class_teacher_id: UUID | None = None,
     ) -> SchoolClass:
@@ -146,7 +162,7 @@ class SchoolClass(Entity):
             tenant_id=tenant_id,
             name=_name(name),
             code=normalise_code(code),
-            school_level=school_level,
+            grade_level=grade_level,
             capacity=capacity,
             class_teacher_id=class_teacher_id,
         )
@@ -170,7 +186,7 @@ class Subject(Entity):
     tenant_id: UUID
     name: str
     code: str
-    school_level: SchoolLevelCode
+    grade_level: str
     description: str = ""
     active: bool = True
 
@@ -181,7 +197,7 @@ class Subject(Entity):
         tenant_id: UUID,
         name: str,
         code: str,
-        school_level: SchoolLevelCode,
+        grade_level: str,
         description: str = "",
     ) -> Subject:
         return cls(
@@ -189,7 +205,7 @@ class Subject(Entity):
             tenant_id=tenant_id,
             name=_name(name),
             code=normalise_code(code),
-            school_level=school_level,
+            grade_level=grade_level,
             description=description.strip()[:2000],
         )
 

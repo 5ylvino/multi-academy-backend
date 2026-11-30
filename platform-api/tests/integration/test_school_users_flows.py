@@ -29,7 +29,7 @@ async def invite(
         "capabilities": capabilities or [],
     }
     if set(roles) & SECTION_ROLES:
-        level = "secondary" if set(roles) & {"principal", "vice_principal"} else "primary"
+        level = "jss1" if set(roles) & {"principal", "vice_principal"} else "p4"
         body["section_ids"] = [await section_id(client, session, level)]
     return await client.post("/api/v1/users", headers=bearer(session), json=body)
 

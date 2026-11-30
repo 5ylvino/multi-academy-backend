@@ -56,7 +56,7 @@ async def _calendar(client: httpx.AsyncClient, h: dict[str, str]) -> dict[str, A
     t = await client.post(
         f"{API}/sessions/{session['id']}/terms",
         headers=h,
-        json={"code": "first", "starts_on": "2026-09-08", "ends_on": "2026-12-18"},
+        json={"starts_on": "2026-09-08", "ends_on": "2026-12-18"},
     )
     assert t.status_code == 201, t.text
     term = t.json()
@@ -87,33 +87,52 @@ async def test_calendar_rules(
     )
     assert backwards.status_code == 422
 
-    dup_term = await client.post(
+    overlapping = await client.post(
         f"{API}/sessions/{session['id']}/terms",
         headers=h,
-        json={"code": "first", "starts_on": "2027-01-04", "ends_on": "2027-03-31"},
+        json={"starts_on": "2026-12-01", "ends_on": "2027-03-31"},
     )
-    assert dup_term.status_code == 409
+    assert overlapping.status_code == 409
 
     outside = await client.post(
         f"{API}/sessions/{session['id']}/terms",
         headers=h,
-        json={"code": "second", "starts_on": "2027-01-04", "ends_on": "2027-09-30"},
+        json={"starts_on": "2027-01-04", "ends_on": "2027-09-30"},
     )
     assert outside.status_code == 422
 
+    third = await client.post(
+        f"{API}/sessions/{session['id']}/terms",
+        headers=h,
+        json={"starts_on": "2027-04-26", "ends_on": "2027-07-23"},
+    )
+    assert third.status_code == 201
+    assert (third.json()["number"], third.json()["name"]) == (2, "Second Term")
+    # Added between the two: it becomes the second term and the later one the third.
     second = await client.post(
         f"{API}/sessions/{session['id']}/terms",
         headers=h,
-        json={"code": "second", "starts_on": "2027-01-04", "ends_on": "2027-03-31"},
+        json={"name": "Lent Term", "starts_on": "2027-01-04", "ends_on": "2027-03-31"},
     )
     assert second.status_code == 201
+    assert second.json()["number"] == 2
+    same_name = await client.post(
+        f"{API}/sessions/{session['id']}/terms",
+        headers=h,
+        json={"name": "Lent Term", "starts_on": "2026-09-01", "ends_on": "2026-09-05"},
+    )
+    assert same_name.status_code == 409
     switched = await client.post(f"{API}/terms/{second.json()['id']}/current", headers=h)
     assert switched.status_code == 200
 
     listing = (await client.get(f"{API}/sessions", headers=h)).json()
     assert len(listing) == 1
-    terms = {t["code"]: t["is_current"] for t in listing[0]["terms"]}
-    assert terms == {"first": False, "second": True}
+    terms = [(t["number"], t["name"], t["is_current"]) for t in listing[0]["terms"]]
+    assert terms == [
+        (1, "First Term", False),
+        (2, "Lent Term", True),
+        (3, "Third Term", False),
+    ]
     assert listing[0]["is_current"] is True
 
 
@@ -132,7 +151,7 @@ async def test_classes_subjects_and_enrolment(
         slug="rose",
         email="t@rose.ng",
         role="class_teacher",
-        level="secondary",
+        level="jss1",
     )
     s1 = await _member(
         client, container, mailbox, d, slug="rose", email="s1@rose.ng", role="student"
@@ -144,7 +163,7 @@ async def test_classes_subjects_and_enrolment(
     nursery = await client.post(
         f"{API}/classes",
         headers=h,
-        json={"name": "Nursery 1", "code": "nur1", "school_level": "nursery"},
+        json={"name": "Nursery 1", "code": "nur1", "grade_level": "n1"},
     )
     assert nursery.status_code == 422  # the school doesn't offer nursery
 
@@ -154,7 +173,7 @@ async def test_classes_subjects_and_enrolment(
         json={
             "name": "JSS 1A",
             "code": "jss 1a",
-            "school_level": "secondary",
+            "grade_level": "jss1",
             "capacity": 1,
             "class_teacher_id": teacher["user_id"],
         },
@@ -170,7 +189,7 @@ async def test_classes_subjects_and_enrolment(
         json={
             "name": "JSS 1B",
             "code": "jss 1b",
-            "school_level": "secondary",
+            "grade_level": "jss1",
             "class_teacher_id": primary_teacher["user_id"],
         },
     )
@@ -181,7 +200,7 @@ async def test_classes_subjects_and_enrolment(
     dup = await client.post(
         f"{API}/classes",
         headers=h,
-        json={"name": "Dup", "code": "JSS-1A", "school_level": "secondary"},
+        json={"name": "Dup", "code": "JSS-1A", "grade_level": "jss1"},
     )
     assert dup.status_code == 409
 
@@ -191,7 +210,7 @@ async def test_classes_subjects_and_enrolment(
         json={
             "name": "JSS 1B",
             "code": "JSS-1B",
-            "school_level": "secondary",
+            "grade_level": "jss1",
             "class_teacher_id": s1["user_id"],
         },
     )
@@ -200,13 +219,13 @@ async def test_classes_subjects_and_enrolment(
     maths = await client.post(
         f"{API}/subjects",
         headers=h,
-        json={"name": "Mathematics", "code": "mth", "school_level": "secondary"},
+        json={"name": "Mathematics", "code": "mth", "grade_level": "jss1"},
     )
     assert maths.status_code == 201, maths.text
     phonics = await client.post(
         f"{API}/subjects",
         headers=h,
-        json={"name": "Phonics", "code": "phn", "school_level": "primary"},
+        json={"name": "Phonics", "code": "phn", "grade_level": "p4"},
     )
     assert phonics.status_code == 201
 
@@ -263,7 +282,7 @@ async def test_classes_subjects_and_enrolment(
     denied = await client.post(
         f"{API}/subjects",
         headers=bearer(s1),
-        json={"name": "Art", "code": "art", "school_level": "secondary"},
+        json={"name": "Art", "code": "art", "grade_level": "jss1"},
     )
     assert denied.status_code == 403
 
@@ -286,14 +305,14 @@ async def test_moving_class_withdraws_previous_enrolment(
         await client.post(
             f"{API}/classes",
             headers=h,
-            json={"name": "Primary 1", "code": "P1", "school_level": "primary"},
+            json={"name": "Primary 1", "code": "P1", "grade_level": "p4"},
         )
     ).json()
     b = (
         await client.post(
             f"{API}/classes",
             headers=h,
-            json={"name": "Primary 2", "code": "P2", "school_level": "primary"},
+            json={"name": "Primary 2", "code": "P2", "grade_level": "p4"},
         )
     ).json()
     for target in (a, b):
@@ -315,7 +334,7 @@ async def test_schools_cannot_see_each_others_classes(
     made = await client.post(
         f"{API}/classes",
         headers=bearer(a),
-        json={"name": "JSS 2", "code": "JSS2", "school_level": "secondary"},
+        json={"name": "JSS 2", "code": "JSS2", "grade_level": "jss1"},
     )
     assert made.status_code == 201
     assert (await client.get(f"{API}/classes", headers=bearer(b))).json() == []
@@ -327,6 +346,6 @@ async def test_schools_cannot_see_each_others_classes(
     same_code = await client.post(
         f"{API}/classes",
         headers=bearer(b),
-        json={"name": "JSS 2", "code": "JSS2", "school_level": "secondary"},
+        json={"name": "JSS 2", "code": "JSS2", "grade_level": "jss1"},
     )
     assert same_code.status_code == 201

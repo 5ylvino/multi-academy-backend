@@ -27,7 +27,12 @@ async def test_register_verify_bootstrap_and_me(
     data = boot.json()
     assert data["slug"] == "greenfield"
     assert data["status"] == "trial"
-    assert data["school_levels"] == ["primary", "secondary"]
+    levels = data["grade_levels"]
+    assert [lv["code"] for lv in levels][:2] == ["p1", "p2"]
+    assert [lv["code"] for lv in levels][-1] == "ss3"
+    assert {lv["stage"] for lv in levels} == {"primary", "lower_secondary", "upper_secondary"}
+    assert [sec["name"] for sec in data["sections"]] == ["Primary", "Secondary"]
+    assert data["sections"][0]["levels"] == ["p1", "p2", "p3", "p4", "p5", "p6"]
     assert "*" in data["permissions"]
 
     me = await client.get("/api/v1/auth/me", headers=bearer(session))
@@ -57,7 +62,7 @@ async def test_wrong_code_is_counted_and_rejected(
         "/api/v1/schools",
         json={
             "school_name": "Bluebell School",
-            "school_levels": ["nursery"],
+            "levels": ["creche", "n1", "n2"],
             "admin_full_name": "Tunde Bello",
             "admin_email": "tunde@bluebell.ng",
             "admin_password": ADMIN_PASSWORD,
@@ -89,7 +94,6 @@ async def test_duplicate_slug_conflicts(
         json={
             "school_name": "Dup",
             "slug": "dup",
-            "school_levels": ["primary"],
             "admin_full_name": "X Y",
             "admin_email": "b@dup.ng",
             "admin_password": ADMIN_PASSWORD,

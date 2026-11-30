@@ -31,7 +31,7 @@ def _slip(r: ConsentSlipRow) -> Slip:
         title=r.title,
         details=r.details,
         kind=SlipKind(r.kind),
-        school_level=r.school_level,
+        grade_level=r.grade_level,
         class_ids=frozenset(r.class_ids),
         event_on=r.event_on,
         respond_by=r.respond_by,
@@ -51,7 +51,7 @@ def _slip_values(s: Slip) -> dict[str, object]:
         "title": s.title,
         "details": s.details,
         "kind": s.kind.value,
-        "school_level": s.school_level,
+        "grade_level": s.grade_level,
         "class_ids": sorted(s.class_ids, key=str),
         "event_on": s.event_on,
         "respond_by": s.respond_by,
@@ -129,7 +129,7 @@ class SqlConsentRepository:
         if levels is not None:
             if not levels:
                 return Page(items=[], next_cursor=None)
-            stmt = stmt.where(c.school_level.in_(sorted(levels)))
+            stmt = stmt.where(c.grade_level.in_(sorted(levels)))
         if status is not None:
             stmt = stmt.where(c.status == status.value)
         if cursor:

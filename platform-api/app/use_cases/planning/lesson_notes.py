@@ -205,7 +205,7 @@ class LessonNotes:
             if note is None:
                 raise NotFound("Lesson note not found.")
             cls = await class_of(uow, note.class_id)
-            (await scope_of(uow, actor)).require(cls.school_level)
+            (await scope_of(uow, actor)).require(cls.grade_level)
             now = self._clock.now()
             note.review(approve=approve, comment=comment, by=actor.user_id, now=now)
             await uow.planning.save_note(note)
@@ -311,7 +311,7 @@ class LessonNotes:
             raise ValidationFailed(
                 f"{cls.name} doesn't take this subject.", details={"field": "subject_id"}
             )
-        (await scope_of(uow, actor)).require(cls.school_level)
+        (await scope_of(uow, actor)).require(cls.grade_level)
         if not await teaches(uow, actor.user_id, cls, subject_id):
             raise PermissionDenied(
                 f"You don't teach this subject in {cls.name}.", code="not_your_subject"
@@ -343,7 +343,7 @@ class LessonNotes:
         if note.status is NoteStatus.DRAFT:
             raise NotFound("Lesson note not found.")
         cls = await class_of(uow, note.class_id)
-        (await scope_of(uow, actor)).require(cls.school_level)
+        (await scope_of(uow, actor)).require(cls.grade_level)
         if _reviewer(actor) or await teaches(uow, actor.user_id, cls, note.subject_id):
             return
         if cls.class_teacher_id == actor.user_id:
@@ -357,7 +357,7 @@ class LessonNotes:
         scope = await scope_of(uow, actor)
         if class_id is not None:
             cls = await class_of(uow, class_id)
-            scope.require(cls.school_level)
+            scope.require(cls.grade_level)
             if not (mine or _reviewer(actor)) and class_id not in (
                 await uow.academics.classes_taught_by(actor.user_id)
             ):
@@ -372,7 +372,7 @@ class LessonNotes:
             return {
                 c.id
                 for c in await uow.academics.list_classes(level=None, include_inactive=True)
-                if c.school_level.value in levels
+                if c.grade_level in levels
             }
         return await uow.academics.classes_taught_by(actor.user_id)
 

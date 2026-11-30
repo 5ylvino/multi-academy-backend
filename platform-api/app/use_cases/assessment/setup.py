@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from app.domain.academics.structure import SchoolLevelCode
+from app.domain.academics.grade_levels import check_code
 from app.domain.assessment.scheme import (
     DEFAULT_SCALE,
     DEFAULT_SCHEME,
@@ -23,7 +23,8 @@ from app.domain.assessment.scheme import (
     new_component,
 )
 from app.domain.identity.roles import Realm
-from app.domain.shared.errors import InvalidStateTransition, ValidationFailed
+from app.domain.shared.errors import InvalidStateTransition
+from app.use_cases.academics.grade_levels import require_level
 from app.use_cases.academics.sections import scope_of
 from app.use_cases.shared import audit
 from app.use_cases.shared.ports import Scope, UnitOfWork, UnitOfWorkFactory
@@ -44,7 +45,7 @@ class ComponentView:
 
 @dataclass(frozen=True, slots=True)
 class SchemeView:
-    school_level: str
+    grade_level: str
     components: list[ComponentView]
     locked: bool  # marks exist this term, so the scheme can't change until next term
 
@@ -58,10 +59,7 @@ class BandView:
 
 
 def level_of(value: str) -> str:
-    try:
-        return SchoolLevelCode(value).value
-    except ValueError as exc:
-        raise ValidationFailed("Unknown school level.", details={"field": "school_level"}) from exc
+    return check_code(value, "grade_level")
 
 
 async def scheme_for(uow: UnitOfWork, tenant_id: UUID, level: str) -> list[Component]:
@@ -72,7 +70,7 @@ async def scheme_for(uow: UnitOfWork, tenant_id: UUID, level: str) -> list[Compo
     if await uow.assessment.components(level, include_inactive=True):  # pragma: no cover
         raise InvalidStateTransition("Set up the assessment scheme first.", code="no_scheme")
     made = [
-        new_component(tenant_id=tenant_id, school_level=level, spec=spec, position=i)
+        new_component(tenant_id=tenant_id, grade_level=level, spec=spec, position=i)
         for i, spec in enumerate(DEFAULT_SCHEME, start=1)
     ]
     for component in made:
@@ -88,28 +86,30 @@ class AssessmentSetup:
     def __init__(self, *, uow_factory: UnitOfWorkFactory) -> None:
         self._uow_factory = uow_factory
 
-    async def scheme(self, actor: Principal, school_level: str) -> SchemeView:
+    async def scheme(self, actor: Principal, grade_level: str) -> SchemeView:
         actor.require_realm(Realm.SCHOOL)
         actor.require(READ)
-        level = level_of(school_level)
+        level = level_of(grade_level)
         tenant_id = actor.school_tenant_id
         async with self._uow_factory(Scope.tenant(tenant_id)) as uow:
+            await require_level(uow, level)
             components = await scheme_for(uow, tenant_id, level)
             locked = await _locked(uow, level)
             await uow.commit()  # audit: not needed. Saves the default scheme on first use.
         return SchemeView(
-            school_level=level, components=[_view(c) for c in components], locked=locked
+            grade_level=level, components=[_view(c) for c in components], locked=locked
         )
 
     async def save_scheme(
-        self, actor: Principal, school_level: str, specs: list[ComponentSpec]
+        self, actor: Principal, grade_level: str, specs: list[ComponentSpec]
     ) -> SchemeView:
         actor.require_realm(Realm.SCHOOL)
         actor.require(MANAGE)
-        level = level_of(school_level)
+        level = level_of(grade_level)
         clean = check_scheme(specs)
         tenant_id = actor.school_tenant_id
         async with self._uow_factory(Scope.tenant(tenant_id)) as uow:
+            await require_level(uow, level)
             (await scope_of(uow, actor)).require(level)
             if await _locked(uow, level):
                 raise InvalidStateTransition(
@@ -126,7 +126,7 @@ class AssessmentSetup:
                 if current is None:
                     await uow.assessment.add_component(
                         new_component(
-                            tenant_id=tenant_id, school_level=level, spec=spec, position=position
+                            tenant_id=tenant_id, grade_level=level, spec=spec, position=position
                         )
                     )
                     continue
@@ -144,7 +144,7 @@ class AssessmentSetup:
                 audit.by(
                     actor,
                     "assessment.scheme_changed",
-                    target_type="school_level",
+                    target_type="grade_level",
                     target_id=level,
                     before=before,
                     after=[f"{s.code}:{s.max_score}" for s in clean],
@@ -153,26 +153,28 @@ class AssessmentSetup:
             components = await uow.assessment.components(level)
             await uow.commit()
         return SchemeView(
-            school_level=level, components=[_view(c) for c in components], locked=False
+            grade_level=level, components=[_view(c) for c in components], locked=False
         )
 
-    async def scale(self, actor: Principal, school_level: str) -> list[BandView]:
+    async def scale(self, actor: Principal, grade_level: str) -> list[BandView]:
         actor.require_realm(Realm.SCHOOL)
         actor.require(READ)
-        level = level_of(school_level)
+        level = level_of(grade_level)
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id), read_only=True) as uow:
+            await require_level(uow, level)
             bands = await scale_for(uow, level)
         return [_band(b) for b in bands]
 
     async def save_scale(
-        self, actor: Principal, school_level: str, bands: list[Band]
+        self, actor: Principal, grade_level: str, bands: list[Band]
     ) -> list[BandView]:
         """Applies to results not yet released; released report cards keep their grades."""
         actor.require_realm(Realm.SCHOOL)
         actor.require(MANAGE)
-        level = level_of(school_level)
+        level = level_of(grade_level)
         clean = check_scale(bands)
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
+            await require_level(uow, level)
             (await scope_of(uow, actor)).require(level)
             before = await uow.assessment.scale(level)
             await uow.assessment.replace_scale(level, clean)
@@ -180,7 +182,7 @@ class AssessmentSetup:
                 audit.by(
                     actor,
                     "assessment.scale_changed",
-                    target_type="school_level",
+                    target_type="grade_level",
                     target_id=level,
                     before=[f"{b.grade}:{b.min_score}-{b.max_score}" for b in before],
                     after=[f"{b.grade}:{b.min_score}-{b.max_score}" for b in clean],

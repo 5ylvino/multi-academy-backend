@@ -32,7 +32,7 @@ class ConsentSlipRow(Base):
     title: Mapped[str] = mapped_column(String(150))
     details: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(12))
-    school_level: Mapped[str] = mapped_column(String(16))
+    grade_level: Mapped[str] = mapped_column(String(16))
     class_ids: Mapped[list[UUID]] = mapped_column(ARRAY(PgUUID(as_uuid=True)))
     event_on: Mapped[date | None] = mapped_column(Date)
     respond_by: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -56,7 +56,12 @@ class ConsentSlipRow(Base):
             "kind IN ('trip', 'event', 'medical', 'media', 'other')", name="kind_known"
         ),
         CheckConstraint("status IN ('draft', 'open', 'closed', 'cancelled')", name="status_known"),
-        CheckConstraint("school_level IN ('nursery', 'primary', 'secondary')", name="level_known"),
+        ForeignKeyConstraint(
+            ["tenant_id", "grade_level"],
+            ["grade_levels.tenant_id", "grade_levels.code"],
+            ondelete="RESTRICT",
+            name="fk_consent_slips_grade_level_grade_levels",
+        ),
         CheckConstraint("cardinality(class_ids) BETWEEN 1 AND 30", name="class_count"),
         CheckConstraint(
             "status IN ('draft', 'cancelled') OR sent_at IS NOT NULL",

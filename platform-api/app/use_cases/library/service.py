@@ -38,7 +38,7 @@ class BookInput:
     publisher: str | None = None
     year: int | None = None
     category: str | None = None
-    school_level: str | None = None
+    grade_level: str | None = None
     shelf: str | None = None
 
 
@@ -62,7 +62,7 @@ class BookView:
     publisher: str | None
     year: int | None
     category: str | None
-    school_level: str | None
+    grade_level: str | None
     shelf: str | None
     active: bool
     copies: int
@@ -103,7 +103,7 @@ def _book_view(b: Book, counts: tuple[int, int], copies: list[CopyView] | None =
         publisher=b.publisher,
         year=b.year,
         category=b.category,
-        school_level=b.school_level,
+        grade_level=b.grade_level,
         shelf=b.shelf,
         active=b.active,
         copies=counts[0],
@@ -214,7 +214,7 @@ class Library:
             publisher=data.publisher,
             year=data.year,
             category=data.category,
-            school_level=data.school_level,
+            grade_level=data.grade_level,
             shelf=data.shelf,
             now=now,
         )
@@ -250,7 +250,7 @@ class Library:
                 publisher=data.publisher,
                 year=data.year,
                 category=data.category,
-                school_level=data.school_level,
+                grade_level=data.grade_level,
                 shelf=data.shelf,
                 now=self._clock.now(),
             )

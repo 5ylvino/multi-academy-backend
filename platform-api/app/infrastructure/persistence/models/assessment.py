@@ -26,7 +26,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.infrastructure.persistence.sqlalchemy.base import Base
 
 _USER_FK = ["school_users.tenant_id", "school_users.id"]
-_LEVELS = "school_level IN ('nursery', 'primary', 'secondary')"
 
 
 class ComponentRow(Base):
@@ -34,7 +33,7 @@ class ComponentRow(Base):
 
     tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
-    school_level: Mapped[str] = mapped_column(String(12))
+    grade_level: Mapped[str] = mapped_column(String(16))
     code: Mapped[str] = mapped_column(String(24))
     name: Mapped[str] = mapped_column(String(40))
     kind: Mapped[str] = mapped_column(String(12))
@@ -43,8 +42,13 @@ class ComponentRow(Base):
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
     __table_args__ = (
-        UniqueConstraint("tenant_id", "school_level", "code", name="uq_assessment_components_code"),
-        CheckConstraint(_LEVELS, name="level_known"),
+        UniqueConstraint("tenant_id", "grade_level", "code", name="uq_assessment_components_code"),
+        ForeignKeyConstraint(
+            ["tenant_id", "grade_level"],
+            ["grade_levels.tenant_id", "grade_levels.code"],
+            ondelete="RESTRICT",
+            name="fk_assessment_components_grade_level_grade_levels",
+        ),
         CheckConstraint("kind IN ('continuous', 'exam')", name="kind_known"),
         CheckConstraint("max_score BETWEEN 1 AND 100", name="max_range"),
     )
@@ -54,14 +58,19 @@ class BandRow(Base):
     __tablename__ = "assessment_grade_bands"
 
     tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
-    school_level: Mapped[str] = mapped_column(String(12), primary_key=True)
+    grade_level: Mapped[str] = mapped_column(String(16), primary_key=True)
     grade: Mapped[str] = mapped_column(String(3), primary_key=True)
     remark: Mapped[str] = mapped_column(String(40))
     min_score: Mapped[int] = mapped_column(SmallInteger)
     max_score: Mapped[int] = mapped_column(SmallInteger)
 
     __table_args__ = (
-        CheckConstraint(_LEVELS, name="level_known"),
+        ForeignKeyConstraint(
+            ["tenant_id", "grade_level"],
+            ["grade_levels.tenant_id", "grade_levels.code"],
+            ondelete="RESTRICT",
+            name="fk_assessment_grade_bands_grade_level_grade_levels",
+        ),
         CheckConstraint(
             "min_score >= 0 AND min_score <= max_score AND max_score <= 100", name="range"
         ),

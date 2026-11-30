@@ -57,7 +57,7 @@ class Slip(Entity):
     title: str
     details: str
     kind: SlipKind
-    school_level: str
+    grade_level: str
     class_ids: frozenset[UUID]
     event_on: date | None
     respond_by: datetime
@@ -75,7 +75,7 @@ class Slip(Entity):
         cls,
         *,
         tenant_id: UUID,
-        school_level: str,
+        grade_level: str,
         by: UUID,
         now: datetime,
         title: str,
@@ -91,7 +91,7 @@ class Slip(Entity):
             title="",
             details="",
             kind=kind,
-            school_level=school_level,
+            grade_level=grade_level,
             class_ids=frozenset(),
             event_on=None,
             respond_by=respond_by,
@@ -104,7 +104,7 @@ class Slip(Entity):
             title=title,
             details=details,
             kind=kind,
-            school_level=school_level,
+            grade_level=grade_level,
             class_ids=class_ids,
             event_on=event_on,
             respond_by=respond_by,
@@ -118,7 +118,7 @@ class Slip(Entity):
         title: str,
         details: str,
         kind: SlipKind,
-        school_level: str,
+        grade_level: str,
         class_ids: frozenset[UUID],
         event_on: date | None,
         respond_by: datetime,
@@ -147,7 +147,7 @@ class Slip(Entity):
             )
         self.title = title_clean
         self.details = _text(details, 5000, "details", required=True) or ""
-        self.kind, self.school_level, self.class_ids = kind, school_level, class_ids
+        self.kind, self.grade_level, self.class_ids = kind, grade_level, class_ids
         self.event_on, self.respond_by = event_on, respond_by
         self.updated_at = now
         self.version += 1

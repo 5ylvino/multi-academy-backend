@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ARRAY, DateTime, ForeignKeyConstraint, Index, Integer, String, Text, text
+from sqlalchemy import DateTime, ForeignKeyConstraint, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,7 +21,6 @@ class TenantRow(Base):
     status: Mapped[str] = mapped_column(String(32))
     status_reason: Mapped[str | None] = mapped_column(Text)
     plan_code: Mapped[str] = mapped_column(String(40))
-    school_levels: Mapped[list[str]] = mapped_column(ARRAY(String(16)))
     country_code: Mapped[str] = mapped_column(String(2))
     timezone: Mapped[str] = mapped_column(String(64), server_default=text("'Africa/Lagos'"))
     contact_email: Mapped[str] = mapped_column(String(254))

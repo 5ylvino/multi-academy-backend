@@ -83,7 +83,7 @@ async def test_hostel_rooms_and_exeats(
     # Boarding starts off in a primary section; this school runs a primary boarding house.
     off = await allocate(s1, rooms["Room 1"], "1A")
     assert off.json()["code"] == "section_feature_off"
-    primary = await section_id(client, d, "primary")
+    primary = await section_id(client, d, "p4")
     on = await client.put(
         f"/api/v1/academics/sections/{primary}/features",
         headers=bearer(d),

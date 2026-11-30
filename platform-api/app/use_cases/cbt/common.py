@@ -52,7 +52,7 @@ async def teaches(uow: UnitOfWork, user_id: UUID, cls: SchoolClass, subject_id: 
 async def may_write_for(uow: UnitOfWork, actor: Principal, subject: Subject) -> None:
     """Write questions for a subject: leaders in its section, or someone who teaches it."""
     actor.require(MANAGE)
-    level = subject.school_level.value
+    level = subject.grade_level
     (await scope_of(uow, actor)).require(level)
     await require_feature(uow, level, SectionFeature.CBT)
     if is_leader(actor):
@@ -61,7 +61,7 @@ async def may_write_for(uow: UnitOfWork, actor: Principal, subject: Subject) -> 
         cls = await uow.academics.get_class(class_id)
         if (
             cls is not None
-            and cls.school_level == subject.school_level
+            and cls.grade_level == subject.grade_level
             and subject.id in cls.subject_ids
             and await teaches(uow, actor.user_id, cls, subject.id)
         ):
@@ -81,7 +81,7 @@ async def exam_classes(uow: UnitOfWork, exam: Exam) -> list[SchoolClass]:
 async def may_oversee(uow: UnitOfWork, actor: Principal, exam: Exam) -> None:
     """Staff who may see an exam's paper and results: its author, leaders in its section, and
     anyone who teaches it to one of its classes."""
-    (await scope_of(uow, actor)).require(exam.school_level)
+    (await scope_of(uow, actor)).require(exam.grade_level)
     if exam.created_by == actor.user_id:
         return
     if is_leader(actor) or actor.permissions.allows(RESULTS_ALL):
@@ -96,6 +96,6 @@ async def may_oversee(uow: UnitOfWork, actor: Principal, exam: Exam) -> None:
 async def may_edit(uow: UnitOfWork, actor: Principal, exam: Exam) -> None:
     """Change a draft: its author, or a leader in its section."""
     actor.require(MANAGE)
-    (await scope_of(uow, actor)).require(exam.school_level)
+    (await scope_of(uow, actor)).require(exam.grade_level)
     if exam.created_by != actor.user_id and not is_leader(actor):
         raise PermissionDenied("Only its author or a school leader can change this exam.")

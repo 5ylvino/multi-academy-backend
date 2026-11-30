@@ -86,7 +86,7 @@ def _session() -> TutorSession:
         learner_id=uuid4(),
         started_by=uuid4(),
         topic=TopicRef.of(grade="P 3", subject="Maths", topic="Fractions"),
-        school_level="primary",
+        grade_level="primary",
         subject_id=uuid4(),
         mode=Mode.EXPLAIN,
         now=NOW,

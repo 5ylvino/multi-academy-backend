@@ -10,16 +10,16 @@ from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
-from app.domain.academics.sections import Section, check_arrangement, default_arrangement
-from app.domain.academics.structure import SchoolLevelCode
+from app.domain.academics.grade_levels import DEFAULT_PRESET, parse_preset, plan_from_preset
 from app.domain.identity.password_policy import validate_password
 from app.domain.identity.roles import Realm, SchoolRole
 from app.domain.identity.user import UserAccount, UserStatus
 from app.domain.shared.errors import Conflict, ValidationFailed
 from app.domain.shared.value_objects import EmailAddress, Slug
 from app.domain.tenancy.events import VerificationCodeIssued
-from app.domain.tenancy.tenant import SchoolLevel, Tenant
+from app.domain.tenancy.tenant import Tenant
 from app.domain.tenancy.verification import EmailVerification
+from app.use_cases.academics.grade_levels import create_structure
 from app.use_cases.academics.sections import check_service_roles
 from app.use_cases.shared import audit
 from app.use_cases.shared.ports import (
@@ -39,17 +39,18 @@ VERIFICATION_TTL = timedelta(minutes=30)
 class RegisterSchoolCommand:
     school_name: str
     slug: str | None
-    school_levels: list[str]
     country_code: str
     admin_full_name: str
     admin_email: str
     admin_password: str
     client_ip: str | None
     timezone: str | None = None
-    #: Only matters when the school has both nursery and primary.
-    nursery_with_primary: bool = True
-    #: An explicit arrangement: (name or None, levels) per section. Overrides the default.
-    sections: list[tuple[str | None, list[str]]] | None = None
+    #: The level list to start from: ``nigeria`` (default), ``british`` or ``american``.
+    structure: str = DEFAULT_PRESET.value
+    #: The levels of that list the school teaches (all of them when None).
+    levels: list[str] | None = None
+    #: An explicit grouping: (name, level codes) per section. Overrides the preset's.
+    sections: list[tuple[str, list[str]]] | None = None
     #: Service roles (bursar, nurse, guard, driver, office staff) the school runs per section.
     per_section_roles: list[str] | None = None
 
@@ -87,13 +88,8 @@ class RegisterSchool:
         email = EmailAddress(cmd.admin_email)
         validate_password(cmd.admin_password, email=email.value)
         slug = Slug(cmd.slug) if cmd.slug else Slug.from_name(cmd.school_name)
-        try:
-            levels = frozenset(SchoolLevel(v) for v in cmd.school_levels)
-        except ValueError as exc:
-            raise ValidationFailed(
-                "Unknown school level.", details={"field": "school_levels"}
-            ) from exc
-        arrangement = _arrangement(cmd, levels)
+        preset = parse_preset(cmd.structure)
+        plan_from_preset(preset, offered=cmd.levels, sections=cmd.sections)  # checks it early
         per_section = check_service_roles(cmd.per_section_roles or [])
         if not cmd.admin_full_name.strip():
             raise ValidationFailed(
@@ -110,7 +106,6 @@ class RegisterSchool:
             tenant = Tenant.register(
                 name=cmd.school_name,
                 slug=slug,
-                school_levels=levels,
                 country_code=cmd.country_code,
                 timezone=cmd.timezone,
                 contact_email=email.value,
@@ -134,11 +129,14 @@ class RegisterSchool:
             )
             await uow.users.add(admin)
             uow.track(admin)
-            sections = [
-                Section.create(tenant_id=tenant.id, levels=group, name=name, now=now)
-                for name, group in arrangement
-            ]
-            await uow.sections.save_arrangement(sections, removed=[])
+            await create_structure(
+                uow,
+                tenant_id=tenant.id,
+                preset=preset,
+                offered=cmd.levels,
+                sections=cmd.sections,
+                now=now,
+            )
             await uow.sections.set_per_section_roles(per_section)
 
             verification = EmailVerification.issue(
@@ -175,20 +173,3 @@ class RegisterSchool:
             status=tenant.status.value,
             verification_expires_in=int(VERIFICATION_TTL.total_seconds()),
         )
-
-
-def _arrangement(
-    cmd: RegisterSchoolCommand, levels: frozenset[SchoolLevel]
-) -> list[tuple[str | None, frozenset[SchoolLevelCode]]]:
-    offered = frozenset(SchoolLevelCode(lvl.value) for lvl in levels)
-    if cmd.sections is None:
-        return [
-            (None, group)
-            for group in default_arrangement(offered, nursery_with_primary=cmd.nursery_with_primary)
-        ]
-    try:
-        plan = [(name, frozenset(SchoolLevelCode(v) for v in lv)) for name, lv in cmd.sections]
-    except ValueError as exc:
-        raise ValidationFailed("Unknown school level.", details={"field": "sections"}) from exc
-    check_arrangement([group for _, group in plan], offered)
-    return plan

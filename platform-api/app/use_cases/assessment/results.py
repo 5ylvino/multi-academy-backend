@@ -109,7 +109,7 @@ class Results:
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
             term, cls = await _term(uow, term_id), await _class(uow, class_id)
             await in_section(uow, actor, cls)
-            await require_feature(uow, cls.school_level, SectionFeature.REPORT_CARDS)
+            await require_feature(uow, cls.grade_level, SectionFeature.REPORT_CARDS)
             _may_preview(actor, cls)
             statuses, result, cards = await self._build(uow, term, cls, approved_only=False)
             release = await uow.assessment.get_release(term.id, cls.id)
@@ -217,7 +217,7 @@ class Results:
                 raise PermissionDenied("Only the class teacher writes this comment.")
             if set_head:
                 actor.require(APPROVE)
-                (await scope_of(uow, actor)).require(cls.school_level)
+                (await scope_of(uow, actor)).require(cls.grade_level)
             release = await uow.assessment.get_release(term.id, cls.id)
             if release is not None and release.visible:
                 raise InvalidStateTransition(
@@ -250,8 +250,8 @@ class Results:
         now = self._clock.now()
         async with self._uow_factory(Scope.tenant(tenant_id)) as uow:
             term, cls = await _term(uow, term_id), await _class(uow, class_id)
-            (await scope_of(uow, actor)).require(cls.school_level)
-            await require_feature(uow, cls.school_level, SectionFeature.REPORT_CARDS)
+            (await scope_of(uow, actor)).require(cls.grade_level)
+            await require_feature(uow, cls.grade_level, SectionFeature.REPORT_CARDS)
             release = await uow.assessment.get_release(term.id, cls.id, for_update=True)
             if release is not None and release.visible:
                 raise InvalidStateTransition(
@@ -346,7 +346,7 @@ class Results:
         actor.require_realm(Realm.SCHOOL)
         actor.require(APPROVE)
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
-            (await scope_of(uow, actor)).require((await _class(uow, class_id)).school_level)
+            (await scope_of(uow, actor)).require((await _class(uow, class_id)).grade_level)
             release = await uow.assessment.get_release(term_id, class_id, for_update=True)
             if release is None:
                 raise NotFound("These results haven't been released.")
@@ -370,7 +370,7 @@ class Results:
     async def _build(
         self, uow: UnitOfWork, term: Term, cls: SchoolClass, *, approved_only: bool
     ) -> tuple[list[SubjectStatus], ClassResult, list[dict[str, Any]]]:
-        level = cls.school_level.value
+        level = cls.grade_level
         components = await scheme_for(uow, cls.tenant_id, level)
         codes = {c.id: c.code for c in components}
         bands = await scale_for(uow, level)
@@ -499,13 +499,13 @@ def _card(
         "class": {
             "id": str(cls.id),
             "name": cls.name,
-            "school_level": cls.school_level.value,
+            "grade_level": cls.grade_level,
             "class_teacher": class_teacher,
         },
         "term": {
             "id": str(term.id),
             "name": term.name,
-            "code": term.code.value,
+            "number": term.number,
             "session_name": session_name,
             "starts_on": term.starts_on.isoformat(),
             "ends_on": term.ends_on.isoformat(),

@@ -52,11 +52,11 @@ class CardContext:
 
     class_id: UUID
     class_name: str
-    school_level: str
+    grade_level: str
     class_teacher: str | None
     term_id: UUID
     term_name: str
-    term_code: str
+    term_number: int
     session_name: str
     starts_on: date
     ends_on: date
@@ -176,13 +176,13 @@ def build_cards(ctx: CardContext, students: list[CardInput]) -> dict[UUID, dict[
             "class": {
                 "id": str(ctx.class_id),
                 "name": ctx.class_name,
-                "school_level": ctx.school_level,
+                "grade_level": ctx.grade_level,
                 "class_teacher": ctx.class_teacher,
             },
             "term": {
                 "id": str(ctx.term_id),
                 "name": ctx.term_name,
-                "code": ctx.term_code,
+                "number": ctx.term_number,
                 "session_name": ctx.session_name,
                 "starts_on": ctx.starts_on.isoformat(),
                 "ends_on": ctx.ends_on.isoformat(),

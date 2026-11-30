@@ -14,7 +14,7 @@ NOW = datetime(2026, 11, 30, 9, tzinfo=UTC)
 def _slip(**kw: object) -> Slip:
     values: dict[str, object] = {
         "tenant_id": uuid4(),
-        "school_level": "primary",
+        "grade_level": "primary",
         "by": uuid4(),
         "now": NOW,
         "title": "Museum trip",

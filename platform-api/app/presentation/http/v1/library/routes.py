@@ -16,13 +16,12 @@ from pydantic import Field
 from app.domain.library.loans import LoanStatus
 from app.presentation.http.dependencies.auth import SchoolPrincipal
 from app.presentation.http.dependencies.context import UseCasesDep
-from app.presentation.http.v1.schemas import ApiModel
+from app.presentation.http.v1.schemas import LEVEL_PATTERN, ApiModel, LevelCode
 from app.use_cases.library.service import BookInput
 
 router = APIRouter(prefix="/library", tags=["library"])
 
 Accession = Annotated[str, Field(min_length=1, max_length=32)]
-Level = Literal["nursery", "primary", "secondary"]
 
 
 class RulesModel(ApiModel):
@@ -38,7 +37,7 @@ class BookBody(ApiModel):
     publisher: str | None = Field(default=None, max_length=200)
     year: int | None = None
     category: str | None = Field(default=None, max_length=60, examples=["Fiction"])
-    school_level: Level | None = None
+    grade_level: LevelCode | None = None
     shelf: str | None = Field(default=None, max_length=40, examples=["F-3"])
 
     def to_input(self) -> BookInput:
@@ -79,7 +78,7 @@ class BookResponse(ApiModel):
     publisher: str | None
     year: int | None
     category: str | None
-    school_level: str | None
+    grade_level: str | None
     shelf: str | None
     active: bool
     copies: int
@@ -152,7 +151,7 @@ async def search_books(
         str | None, Query(max_length=200, description="Title, author, ISBN or code")
     ] = None,
     category: Annotated[str | None, Query(max_length=60)] = None,
-    level: Annotated[Level | None, Query()] = None,
+    level: Annotated[str | None, Query(pattern=LEVEL_PATTERN)] = None,
     cursor: Annotated[str | None, Query(max_length=400)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> BookPage:

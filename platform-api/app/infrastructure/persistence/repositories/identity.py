@@ -307,7 +307,7 @@ def _within(tenant_id: UUID, f: SectionFilter) -> ColumnElement[bool]:
             EnrolmentRow.tenant_id == tenant_id,
             EnrolmentRow.session_id == f.session_id,
             EnrolmentRow.status == "active",
-            SchoolClassRow.school_level.in_(f.levels),
+            SchoolClassRow.grade_level.in_(f.levels),
         )
     )
     student_here = and_(u.roles.contains(["student"]), u.id.in_(enrolled))

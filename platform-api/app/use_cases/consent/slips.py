@@ -58,7 +58,7 @@ class SlipView:
     title: str
     details: str
     kind: str
-    school_level: str
+    grade_level: str
     class_ids: list[UUID]
     event_on: date | None
     respond_by: datetime
@@ -99,7 +99,7 @@ def _view(
         title=s.title,
         details=s.details,
         kind=s.kind.value,
-        school_level=s.school_level,
+        grade_level=s.grade_level,
         class_ids=sorted(s.class_ids, key=str),
         event_on=s.event_on,
         respond_by=s.respond_by,
@@ -131,7 +131,7 @@ class ConsentSlips:
             level = await self._level_of(uow, actor, data.class_ids)
             slip = Slip.draft(
                 tenant_id=actor.school_tenant_id,
-                school_level=level,
+                grade_level=level,
                 by=actor.user_id,
                 now=now,
                 title=data.title,
@@ -166,7 +166,7 @@ class ConsentSlips:
                 title=data.title,
                 details=data.details,
                 kind=data.kind,
-                school_level=level,
+                grade_level=level,
                 class_ids=data.class_ids,
                 event_on=data.event_on,
                 respond_by=data.respond_by,
@@ -311,7 +311,7 @@ class ConsentSlips:
             scope = await scope_of(uow, actor)
             classes = await self._visible_classes(uow, actor, slip)
             if classes is None:
-                scope.require(slip.school_level)
+                scope.require(slip.grade_level)
             elif not classes:
                 raise NotFound("Consent slip not found.")
             replies = [
@@ -469,7 +469,7 @@ class ConsentSlips:
                     "Pick active classes from your school.", details={"field": "class_ids"}
                 )
             classes.append(cls)
-        levels = {c.school_level.value for c in classes}
+        levels = {c.grade_level for c in classes}
         if len(levels) != 1:
             raise ValidationFailed(
                 "Send one slip per level (nursery, primary or secondary).",
@@ -486,7 +486,7 @@ class ConsentSlips:
         slip = await uow.consent.get_slip(slip_id, for_update=True)
         if slip is None:
             raise NotFound("Consent slip not found.")
-        (await scope_of(uow, actor)).require(slip.school_level)
+        (await scope_of(uow, actor)).require(slip.grade_level)
         if not drafts and slip.status is SlipStatus.DRAFT:
             raise Conflict("Send the slip first.", code="slip_not_open")
         return slip

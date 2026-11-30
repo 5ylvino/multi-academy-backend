@@ -76,9 +76,11 @@ class FeeItemRow(Base):
     name: Mapped[str] = mapped_column(String(120))
     amount_minor: Mapped[int] = mapped_column(BigInteger)
     currency: Mapped[str] = mapped_column(String(3))
-    school_level: Mapped[str | None] = mapped_column(String(16))
+    grade_level: Mapped[str | None] = mapped_column(String(16))
     class_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
-    terms: Mapped[list[str]] = mapped_column(ARRAY(String(16)), server_default=text("'{}'"))
+    term_numbers: Mapped[list[int]] = mapped_column(
+        ARRAY(SmallInteger), server_default=text("'{}'")
+    )
     mandatory: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -89,6 +91,12 @@ class FeeItemRow(Base):
             ["tenant_id", "class_id"],
             ["academic_classes.tenant_id", "academic_classes.id"],
             ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "grade_level"],
+            ["grade_levels.tenant_id", "grade_levels.code"],
+            ondelete="RESTRICT",
+            name="fk_finance_fee_items_grade_level_grade_levels",
         ),
         CheckConstraint("amount_minor > 0", name="amount_positive"),
     )

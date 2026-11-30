@@ -75,7 +75,7 @@ class OptionModel(ApiModel):
 class QuestionResponse(ApiModel):
     id: UUID
     subject_id: UUID
-    school_level: str
+    grade_level: str
     topic: str | None
     kind: str
     prompt: str
@@ -220,7 +220,7 @@ class ExamResponse(ApiModel):
     title: str
     instructions: str | None
     subject_id: UUID
-    school_level: str
+    grade_level: str
     class_ids: list[UUID]
     term_id: UUID | None
     kind: str

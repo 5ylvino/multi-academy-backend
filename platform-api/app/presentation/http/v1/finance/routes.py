@@ -58,9 +58,9 @@ def _fee_command(body: FeeItemRequest) -> FeeItemCommand:
         name=body.name,
         amount_minor=body.amount_minor,
         currency=body.currency,
-        school_level=body.school_level,
+        grade_level=body.grade_level,
         class_id=body.class_id,
-        terms=list(body.terms),
+        term_numbers=list(body.term_numbers),
         mandatory=body.mandatory,
     )
 

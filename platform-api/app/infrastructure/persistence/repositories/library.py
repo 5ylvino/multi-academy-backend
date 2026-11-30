@@ -57,7 +57,7 @@ def _book(r: LibraryBookRow) -> Book:
         publisher=r.publisher,
         year=r.year,
         category=r.category,
-        school_level=r.school_level,
+        grade_level=r.grade_level,
         shelf=r.shelf,
         created_at=r.created_at,
         updated_at=r.updated_at,
@@ -73,7 +73,7 @@ def _book_values(b: Book) -> dict[str, object]:
         "publisher": b.publisher,
         "year": b.year,
         "category": b.category,
-        "school_level": b.school_level,
+        "grade_level": b.grade_level,
         "shelf": b.shelf,
         "updated_at": b.updated_at,
         "active": b.active,
@@ -221,7 +221,7 @@ class SqlLibraryRepository:
         if category:
             stmt = stmt.where(func.lower(b.category) == category.strip().lower())
         if level:
-            stmt = stmt.where(b.school_level == level)
+            stmt = stmt.where(b.grade_level == level)
         if cursor:
             after_title, after_id = _decode(cursor, 2)
             stmt = stmt.where(tuple_(title, b.id) > tuple_(after_title, UUID(after_id)))

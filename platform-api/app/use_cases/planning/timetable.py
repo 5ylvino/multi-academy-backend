@@ -119,7 +119,7 @@ class Timetables:
             cls = await uow.academics.get_class(class_id, for_update=True)
             if cls is None or not cls.active:
                 raise NotFound("Class not found.")
-            (await scope_of(uow, actor)).require(cls.school_level)
+            (await scope_of(uow, actor)).require(cls.grade_level)
             term = await term_or_current(uow, term_id)
             week = await self._build(uow, cls, periods)
             check_week(week)
@@ -201,7 +201,7 @@ class Timetables:
         user = await uow.users.get(teacher_id)
         if user is None or not (user.roles & TEACHING_ROLES):
             raise ValidationFailed("Pick a teacher from your school.", details={"field": field})
-        if not (await scope_for(uow, teacher_id, user.roles)).covers(cls.school_level):
+        if not (await scope_for(uow, teacher_id, user.roles)).covers(cls.grade_level):
             raise ValidationFailed(
                 f"{user.full_name} doesn't work in this class's section.",
                 details={"field": field},
@@ -220,7 +220,7 @@ class Timetables:
                 if cls.id not in set((await family_classes(uow, actor, term.session_id)).values()):
                     raise NotFound("Class not found.")
             else:
-                (await scope_of(uow, actor)).require(cls.school_level)
+                (await scope_of(uow, actor)).require(cls.grade_level)
             week = await uow.planning.class_week(cls.id, term.id)
             return TimetableView(
                 term_id=term.id,

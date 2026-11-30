@@ -58,16 +58,18 @@ class LibraryBookRow(Base):
     publisher: Mapped[str | None] = mapped_column(String(200))
     year: Mapped[int | None] = mapped_column(SmallInteger)
     category: Mapped[str | None] = mapped_column(String(60))
-    school_level: Mapped[str | None] = mapped_column(String(16))
+    grade_level: Mapped[str | None] = mapped_column(String(16))
     shelf: Mapped[str | None] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
     __table_args__ = (
-        CheckConstraint(
-            "school_level IS NULL OR school_level IN ('nursery', 'primary', 'secondary')",
-            name="level_known",
+        ForeignKeyConstraint(
+            ["tenant_id", "grade_level"],
+            ["grade_levels.tenant_id", "grade_levels.code"],
+            ondelete="RESTRICT",
+            name="fk_library_books_grade_level_grade_levels",
         ),
         Index("ix_library_books_title", "tenant_id", text("lower(title)")),
         Index("ix_library_books_isbn", "tenant_id", "isbn"),

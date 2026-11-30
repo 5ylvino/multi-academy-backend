@@ -13,9 +13,10 @@ from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from app.domain.identity.roles import Realm
-from app.domain.planning.calendar import LEVELS, CalendarEvent, EventCategory
+from app.domain.planning.calendar import CalendarEvent, EventCategory
 from app.domain.planning.timetable import hhmm
 from app.domain.shared.errors import NotFound, PermissionDenied, ValidationFailed
+from app.domain.shared.levels import level_code, level_codes
 from app.use_cases.academics.sections import scope_of
 from app.use_cases.planning.common import family_classes, is_family
 from app.use_cases.shared import audit
@@ -106,10 +107,16 @@ async def _may_manage(uow: UnitOfWork, actor: Principal, levels: frozenset[str])
 
 
 def _levels(values: frozenset[str]) -> frozenset[str]:
-    clean = frozenset(v.strip().lower() for v in values)
-    if not clean <= LEVELS:
-        raise ValidationFailed("Pick nursery, primary or secondary.", details={"field": "levels"})
-    return clean
+    return level_codes(values)
+
+
+async def _ensure_known(uow: UnitOfWork, levels: frozenset[str]) -> None:
+    known = {g.code for g in await uow.sections.grade_levels()}
+    if not levels <= known:
+        raise ValidationFailed(
+            "Pick levels your school teaches.",
+            details={"field": "levels", "unknown": sorted(levels - known)},
+        )
 
 
 class SchoolCalendar:
@@ -121,6 +128,7 @@ class SchoolCalendar:
         actor.require_realm(Realm.SCHOOL)
         levels = _levels(data.levels)
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
+            await _ensure_known(uow, levels)
             await _may_manage(uow, actor, levels)
             event = CalendarEvent.new(
                 tenant_id=actor.school_tenant_id,
@@ -160,6 +168,7 @@ class SchoolCalendar:
             if event is None:
                 raise NotFound("Event not found.")
             # Both who the event was for and who it will be for must be within reach.
+            await _ensure_known(uow, levels)
             await _may_manage(uow, actor, event.levels)
             await _may_manage(uow, actor, levels)
             before = EventView.of(event)
@@ -233,10 +242,8 @@ class SchoolCalendar:
             raise ValidationFailed("The range must end after it starts.", details={"field": "to"})
         if ends_on - starts_on > MAX_RANGE:
             raise ValidationFailed("Ask for at most 400 days.", details={"field": "to"})
-        if level is not None and level not in LEVELS:
-            raise ValidationFailed(
-                "Pick nursery, primary or secondary.", details={"field": "level"}
-            )
+        if level is not None:
+            level = level_code(level, "level")
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id), read_only=True) as uow:
             follows = await self._levels_followed(uow, actor)
             if level is not None:
@@ -279,7 +286,7 @@ class SchoolCalendar:
             for class_id in set((await family_classes(uow, actor, term.session_id)).values()):
                 cls = await uow.academics.get_class(class_id)
                 if cls is not None:
-                    levels.add(cls.school_level.value)
+                    levels.add(cls.grade_level)
             return frozenset(levels)
         return (await scope_of(uow, actor)).level_filter()
 

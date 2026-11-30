@@ -58,7 +58,7 @@ class QuestionInput:
 class QuestionView:
     id: UUID
     subject_id: UUID
-    school_level: str
+    grade_level: str
     topic: str | None
     kind: str
     prompt: str
@@ -79,7 +79,7 @@ class QuestionView:
         return cls(
             id=q.id,
             subject_id=q.subject_id,
-            school_level=q.school_level,
+            grade_level=q.grade_level,
             topic=q.topic,
             kind=c["kind"],
             prompt=c["prompt"],
@@ -112,7 +112,7 @@ class QuestionBank:
             q = Question.create(
                 tenant_id=actor.school_tenant_id,
                 subject_id=subject.id,
-                school_level=subject.school_level.value,
+                grade_level=subject.grade_level,
                 topic=question.topic,
                 content=question.content(),
                 points=check_points(question.points),
@@ -182,7 +182,7 @@ class QuestionBank:
         actor.require(MANAGE)
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id), read_only=True) as uow:
             q = await uow.cbt.get_question(question_id)
-            if q is None or not (await scope_of(uow, actor)).covers(q.school_level):
+            if q is None or not (await scope_of(uow, actor)).covers(q.grade_level):
                 raise NotFound("Question not found.")
         return QuestionView.of(q)
 
@@ -218,7 +218,7 @@ class QuestionBank:
     @staticmethod
     async def _editable(uow: UnitOfWork, actor: Principal, question_id: UUID) -> Question:
         q = await uow.cbt.get_question(question_id, for_update=True)
-        if q is None or not (await scope_of(uow, actor)).covers(q.school_level):
+        if q is None or not (await scope_of(uow, actor)).covers(q.grade_level):
             raise NotFound("Question not found.")
         if q.created_by != actor.user_id and not is_leader(actor):
             raise PermissionDenied("Only its author or a school leader can change this question.")

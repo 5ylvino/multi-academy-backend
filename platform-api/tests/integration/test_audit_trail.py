@@ -74,7 +74,7 @@ async def test_updates_record_each_changed_field(
     made = await client.post(
         "/api/v1/academics/classes",
         headers=bearer(director),
-        json={"name": "JSS 1A", "code": "JSS1A", "school_level": "secondary", "capacity": 30},
+        json={"name": "JSS 1A", "code": "JSS1A", "grade_level": "jss1", "capacity": 30},
     )
     assert made.status_code == 201, made.text
     changed = await client.patch(
@@ -131,7 +131,7 @@ async def test_pages_follow_on_without_gaps_or_repeats(
         made = await client.post(
             "/api/v1/academics/classes",
             headers=bearer(director),
-            json={"name": name, "code": code, "school_level": "secondary"},
+            json={"name": name, "code": code, "grade_level": "jss1"},
         )
         assert made.status_code == 201, made.text
     everything = [e["id"] for e in (await _events(client, director, limit=200))["items"]]
@@ -166,7 +166,7 @@ async def test_only_leaders_can_read_the_trail(
             "email": "t@guarded.ng",
             "full_name": "Ada Obi",
             "roles": ["subject_teacher"],
-            "section_ids": [await section_id(client, director, "primary")],
+            "section_ids": [await section_id(client, director, "p4")],
         },
     )
     assert invited.status_code == 201, invited.text

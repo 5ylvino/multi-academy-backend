@@ -18,6 +18,7 @@ from uuid import UUID
 from app.domain.shared.entity import Entity
 from app.domain.shared.errors import Conflict, PermissionDenied, ValidationFailed
 from app.domain.shared.ids import new_id
+from app.domain.shared.levels import level_codes
 
 MAX_SPECIALISATIONS = 10
 MAX_SUBJECTS = 15
@@ -26,7 +27,6 @@ MIN_MINUTES = 30
 MAX_MINUTES = 180
 BOOK_AHEAD_MIN = timedelta(hours=1)
 BOOK_AHEAD_MAX = timedelta(days=60)
-LEVELS = frozenset({"nursery", "primary", "secondary"})
 
 
 class ProfileStatus(StrEnum):
@@ -151,8 +151,9 @@ class TutorProfile:
             raise ValidationFailed(
                 f"Choose between 1 and {MAX_SUBJECTS} subjects.", details={"field": "subject_ids"}
             )
-        if not levels or not levels <= LEVELS:
+        if not levels:
             raise ValidationFailed("Choose the levels you tutor.", details={"field": "levels"})
+        chosen = level_codes(levels)
         if not modes:
             raise ValidationFailed(
                 "Say whether you tutor in person, online or both.", details={"field": "modes"}
@@ -163,7 +164,7 @@ class TutorProfile:
         self.bio = _text(bio, 2000, "bio")
         self.specialisations = clean_specialisations(specialisations)
         self.subject_ids = frozenset(subject_ids)
-        self.levels = frozenset(levels)
+        self.levels = chosen
         self.fee_minor = fee_minor
         self.modes = frozenset(modes)
         self.updated_at = now

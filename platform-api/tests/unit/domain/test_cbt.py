@@ -127,7 +127,7 @@ def test_points_and_questions() -> None:
     q = Question.create(
         tenant_id=uuid4(),
         subject_id=uuid4(),
-        school_level="primary",
+        grade_level="primary",
         topic="  Sums ",
         content=_single(),
         points=Decimal("1"),
@@ -148,7 +148,7 @@ def test_points_and_questions() -> None:
         Question.create(
             tenant_id=uuid4(),
             subject_id=uuid4(),
-            school_level="college",
+            grade_level="College Prep!",
             topic=None,
             content=_single(),
             points=Decimal(1),
@@ -164,7 +164,7 @@ def _exam(**kw: object) -> Exam:
         "title": "Week 9 test",
         "instructions": None,
         "subject_id": uuid4(),
-        "school_level": "primary",
+        "grade_level": "primary",
         "class_ids": frozenset({uuid4()}),
         "term_id": None,
         "kind": ExamKind.TEST,

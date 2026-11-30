@@ -110,12 +110,17 @@ TEST_REDIS_URL=redis://localhost:6379/15 uv run pytest --cov
 | GET | `/api/v1/users?role=&q=&cursor=&limit=` | `users:read` |
 | POST | `/api/v1/schools/{slug}/invites/accept` | public: invite token + new password |
 | GET | `/api/v1/academics/sections`, `/sections/mine` | school users: the sections you can see, and your own |
-| PUT | `/api/v1/academics/sections` | `school_levels:manage`: re-arrange which levels form each section |
-| GET/PUT | `/api/v1/academics/sections/staff-coverage` | school users / `school_levels:manage`: which service roles work per section |
-| PUT | `/api/v1/academics/sections/{id}/features` | `school_levels:manage`: features a section uses |
+| PUT | `/api/v1/academics/sections` | `grade_levels:manage`: re-arrange which levels form each section |
+| GET/PUT | `/api/v1/academics/sections/staff-coverage` | school users / `grade_levels:manage`: which service roles work per section |
+| PUT | `/api/v1/academics/sections/{id}/features` | `grade_levels:manage`: features a section uses |
 | PUT | `/api/v1/users/{id}/sections` | `staff:update`: the sections a staff member works in |
+| GET | `/api/v1/grade-levels?include_retired=` | school users: the school's levels in order |
+| POST | `/api/v1/grade-levels` | `grade_levels:manage`: add a level to a section, after another level |
+| PATCH | `/api/v1/grade-levels/{code}` | `grade_levels:manage`: rename a level or change its stage |
+| PUT | `/api/v1/grade-levels/order` | `grade_levels:manage`: re-order the active levels (promotion follows the order) |
+| POST | `/api/v1/grade-levels/{code}/retire`, `/restore` | `grade_levels:manage`: stop using a level with no active classes, or bring it back |
 | GET/POST | `/api/v1/academics/sessions` | `dashboards:view` / `academic_sessions:manage` |
-| POST | `/api/v1/academics/sessions/{id}/terms`, `/terms/{id}/current` | `academic_terms:manage` |
+| POST | `/api/v1/academics/sessions/{id}/terms`, `/terms/{id}/current` | `academic_terms:manage`: terms are numbered by date (1, 2, 3) and named "First Term"... unless the school names them |
 | GET/POST/PATCH | `/api/v1/academics/classes`, `/classes/{id}` | `classes:read` / `:create` / `:update` |
 | PUT/DELETE | `/api/v1/academics/classes/{id}/subjects/{subject_id}` | `classes:update` |
 | GET/POST | `/api/v1/academics/subjects` | `subjects:read` / `subjects:create` |
@@ -332,20 +337,31 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
 - The visitor book signs visitors in (purpose, the member of staff they're seeing, badge,
   vehicle) and out. `GET /gate/visits?on_site=true` is the fire register.
 
-## School sections
+## Levels and sections
 
-- A school offers nursery, primary and secondary in any mix. Each level belongs to exactly one
-  section (the database enforces it). At sign-up the owner picks the sections: by default
-  nursery joins primary under the headmaster and secondary stands alone under the principal;
-  `nursery_with_primary: false` keeps nursery apart, and `sections` sets any grouping by hand.
+- Each school keeps its own ordered list of levels (`grade_levels`): code (never changes), name,
+  order and ISCED stage (`early_childhood`, `primary`, `lower_secondary`, `upper_secondary`).
+  At sign-up `structure` picks the starting list: `nigeria` (default: Creche, Nursery 1-2,
+  Primary 1-6, JSS 1-3, SS 1-3), `british` (Nursery, Reception, Years 1-13) or `american`
+  (Pre-K, Kindergarten, Grades 1-12); `levels` narrows it to what the school teaches, and
+  `sections` groups the levels by hand. The default grouping is "Nursery and Primary" and
+  "Secondary" (just "Primary" for a school without nursery). Levels are added, renamed,
+  re-ordered and retired later through `/grade-levels`.
+- Each level belongs to exactly one section (a foreign key on the level). Classes, subjects,
+  fee items, schemes, grading scales, CBT questions and exams, consent slips and library books
+  carry a level code, checked against the school's list by a foreign key.
+- Promotion follows the order: the promotion sheet names the next level and its classes,
+  suggests graduation in the last level, refuses promoting into the same or an earlier level
+  (`not_a_later_level`) and repeating into another level (`not_the_same_level`).
 - Data never mixes. Classes, subjects and students take their section from their level, so
   re-arranging sections moves no data. Heads, teachers and per-section staff see and act only
   inside their own sections; the director, school admin and IT admin see everything. Anything
   outside your section answers `other_section`.
 - The owner decides, at sign-up (`per_section_roles`) or later, whether the bursar, nurse, gate,
   driver and administrative staff serve the whole school or work per section.
-- Principals and vice principals go only in sections with secondary; head teachers and their
-  assistants only in sections with nursery or primary (`role_section_mismatch`). A school with
+- Principals and vice principals go only in sections with secondary levels; head teachers and
+  their assistants only in sections with early-years or primary levels, judged by each level's
+  stage (`role_section_mismatch`). A school with
   one section assigns staff to it automatically; otherwise invites need `section_ids`.
 - The staff check-in register and the list of sent announcements show section leaders only
   their own section.
@@ -374,7 +390,7 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
 
 - The broadsheet shows each student's would-be report card from the marks as they stand, which
   subjects still block release, and the class average. A subject's total is the sum of its parts;
-  in the second and third terms the cumulative score (the average of this and earlier released
+  in later terms of a session the cumulative score (the average of this and earlier released
   terms' totals) sets the grade. Positions use competition ranking (1, 2, 2, 4); a student who
   doesn't take a subject is left out of it. Every figure rounds half up to two places.
 - The class teacher writes a comment per student and a leader writes the head's comment.

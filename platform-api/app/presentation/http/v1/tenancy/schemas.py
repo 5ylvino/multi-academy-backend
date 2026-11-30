@@ -3,35 +3,43 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import EmailStr, Field
 
 from app.presentation.http.v1.schemas import ApiModel, PageMeta
 
-SchoolLevelName = Literal["nursery", "primary", "secondary"]
+LevelCode = Annotated[str, Field(min_length=1, max_length=16, pattern=r"^[a-z0-9][a-z0-9_-]*$")]
 
 
 class SectionPlanRequest(ApiModel):
-    name: str | None = Field(default=None, min_length=1, max_length=60)
-    levels: list[SchoolLevelName] = Field(min_length=1, max_length=3)
+    name: str = Field(min_length=1, max_length=60)
+    levels: list[LevelCode] = Field(min_length=1, max_length=30)
 
 
 class RegisterSchoolRequest(ApiModel):
     school_name: str = Field(min_length=2, max_length=160)
     slug: str | None = Field(default=None, min_length=3, max_length=63)
-    school_levels: list[SchoolLevelName] = Field(min_length=1, max_length=3)
-    nursery_with_primary: bool = Field(
-        default=True,
-        description="With both nursery and primary: one section under the head teacher (true), "
-        "or nursery on its own with its own head (false).",
+    structure: Literal["nigeria", "british", "american"] = Field(
+        default="nigeria",
+        description="The level list to start from. nigeria: Creche, Nursery 1-2, Primary 1-6, "
+        "JSS 1-3, SS 1-3 (sections 'Nursery and Primary' and 'Secondary'). british: Nursery, "
+        "Reception, Years 1-13. american: Pre-K, Kindergarten, Grades 1-12. Levels can be "
+        "added, renamed and re-ordered later.",
+    )
+    levels: list[LevelCode] | None = Field(
+        default=None,
+        max_length=30,
+        description="The levels of that list the school teaches, e.g. only p1-p6 for a primary "
+        "school. All of them when left out.",
+        examples=[["p1", "p2", "p3", "p4", "p5", "p6"]],
     )
     sections: list[SectionPlanRequest] | None = Field(
         default=None,
-        max_length=3,
-        description="An explicit arrangement of levels into sections; overrides "
-        "nursery_with_primary. Every chosen level must be in exactly one section.",
+        max_length=10,
+        description="An explicit grouping of the levels into sections; overrides the "
+        "structure's grouping. Every level taught must be in exactly one section.",
     )
     per_section_roles: list[
         Literal["bursar", "nurse", "guard", "driver", "administrative_staff"]
@@ -63,6 +71,13 @@ class ResendVerificationRequest(ApiModel):
     email: EmailStr
 
 
+class BootstrapLevelResponse(ApiModel):
+    code: str
+    name: str
+    stage: str
+    section_id: UUID
+
+
 class BootstrapSectionResponse(ApiModel):
     id: UUID
     name: str
@@ -76,7 +91,9 @@ class BootstrapResponse(ApiModel):
     slug: str
     status: str
     plan_code: str
-    school_levels: list[str]
+    grade_levels: list[BootstrapLevelResponse] = Field(
+        description="The school's levels in order (youngest first)."
+    )
     timezone: str
     config_version: int
     features: dict[str, bool]
@@ -97,7 +114,6 @@ class TenantResponse(ApiModel):
     status: str
     status_reason: str | None
     plan_code: str
-    school_levels: list[str]
     country_code: str
     contact_email: str
     created_at: datetime

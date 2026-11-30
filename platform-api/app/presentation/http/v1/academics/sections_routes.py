@@ -10,12 +10,10 @@ from pydantic import Field
 
 from app.presentation.http.dependencies.auth import SchoolPrincipal
 from app.presentation.http.dependencies.context import UseCasesDep
-from app.presentation.http.v1.schemas import ApiModel
+from app.presentation.http.v1.schemas import ApiModel, LevelCode
 from app.use_cases.academics.sections import SectionPlan
 
 router = APIRouter(tags=["academics"])
-
-Level = Literal["nursery", "primary", "secondary"]
 
 
 class SectionHeadResponse(ApiModel):
@@ -42,15 +40,15 @@ class MySectionsResponse(ApiModel):
 class SectionPlanModel(ApiModel):
     id: UUID | None = Field(default=None, description="Keep an existing section; omit to add one.")
     name: str | None = Field(default=None, min_length=1, max_length=60)
-    levels: list[Level] = Field(min_length=1, max_length=3)
+    levels: list[LevelCode] = Field(min_length=1, max_length=30)
 
 
 class ArrangeSectionsRequest(ApiModel):
-    sections: list[SectionPlanModel] = Field(min_length=1, max_length=3)
+    sections: list[SectionPlanModel] = Field(min_length=1, max_length=10)
 
 
 class StaffSectionsRequest(ApiModel):
-    section_ids: list[UUID] = Field(max_length=3)
+    section_ids: list[UUID] = Field(max_length=10)
 
 
 @router.get("/academics/sections", response_model=list[SectionResponse])

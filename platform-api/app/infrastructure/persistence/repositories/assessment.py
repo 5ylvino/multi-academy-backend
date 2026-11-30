@@ -37,7 +37,7 @@ def _component(r: ComponentRow) -> Component:
     return Component(
         id=r.id,
         tenant_id=r.tenant_id,
-        school_level=r.school_level,
+        grade_level=r.grade_level,
         code=r.code,
         name=r.name,
         kind=ComponentKind(r.kind),
@@ -106,7 +106,7 @@ class SqlAssessmentRepository:
 
     async def components(self, level: str, *, include_inactive: bool = False) -> list[Component]:
         stmt = select(ComponentRow).where(
-            ComponentRow.tenant_id == self._tid, ComponentRow.school_level == level
+            ComponentRow.tenant_id == self._tid, ComponentRow.grade_level == level
         )
         if not include_inactive:
             stmt = stmt.where(ComponentRow.active.is_(True))
@@ -119,7 +119,7 @@ class SqlAssessmentRepository:
             pg_insert(ComponentRow).values(
                 tenant_id=self._tid,
                 id=c.id,
-                school_level=c.school_level,
+                grade_level=c.grade_level,
                 code=c.code,
                 name=c.name,
                 kind=c.kind.value,
@@ -153,7 +153,7 @@ class SqlAssessmentRepository:
                     SheetRow.term_id == term_id,
                     SchoolClassRow.tenant_id == SheetRow.tenant_id,
                     SchoolClassRow.id == SheetRow.class_id,
-                    SchoolClassRow.school_level == level,
+                    SchoolClassRow.grade_level == level,
                 )
             )
         )
@@ -162,7 +162,7 @@ class SqlAssessmentRepository:
     async def scale(self, level: str) -> list[Band]:
         rows = await self._s.scalars(
             select(BandRow)
-            .where(BandRow.tenant_id == self._tid, BandRow.school_level == level)
+            .where(BandRow.tenant_id == self._tid, BandRow.grade_level == level)
             .order_by(BandRow.min_score.desc())
         )
         return [
@@ -172,14 +172,14 @@ class SqlAssessmentRepository:
 
     async def replace_scale(self, level: str, bands: list[Band]) -> None:
         await self._s.execute(
-            delete(BandRow).where(BandRow.tenant_id == self._tid, BandRow.school_level == level)
+            delete(BandRow).where(BandRow.tenant_id == self._tid, BandRow.grade_level == level)
         )
         await self._s.execute(
             pg_insert(BandRow),
             [
                 {
                     "tenant_id": self._tid,
-                    "school_level": level,
+                    "grade_level": level,
                     "grade": b.grade,
                     "remark": b.remark,
                     "min_score": b.min_score,

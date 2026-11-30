@@ -1,16 +1,15 @@
 """Sections: how a school groups its levels under academic heads.
 
-A school offers one or more levels (nursery, primary, secondary). Each level belongs to exactly
-one section, and each section has its own heads, teachers, classes and students. Common
-arrangements:
+Each level (see ``grade_levels``) belongs to exactly one section, and each section has its own
+heads, teachers, classes and students. Common arrangements in Nigerian schools:
 
 - "Nursery and Primary" under a head teacher, and "Secondary" under a principal.
-- Nursery standing on its own with its own head, primary, and secondary: three sections.
-- A single-level school (only primary, or only secondary): one section.
+- Nursery standing on its own, primary, junior and senior secondary: four sections.
+- A single-stage school (only primary, or only secondary): one section.
 
 Classes and subjects carry a level, so they belong to the section that holds that level. When a
-school re-arranges its sections (splits nursery off, or merges it back), classes, subjects and
-students follow their level automatically; only staff assignments need a decision.
+school re-arranges its sections, classes, subjects and students follow their level
+automatically; only staff assignments need a decision.
 """
 
 from __future__ import annotations
@@ -22,36 +21,18 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from app.domain.academics.structure import SchoolLevelCode
+from app.domain.academics.grade_levels import Stage
 from app.domain.shared.entity import Entity
 from app.domain.shared.errors import PermissionDenied, ValidationFailed
 from app.domain.shared.ids import new_id
 
-#: The order levels are shown in, youngest first.
-LEVEL_ORDER = (SchoolLevelCode.NURSERY, SchoolLevelCode.PRIMARY, SchoolLevelCode.SECONDARY)
-_LEVEL_NAMES = {
-    SchoolLevelCode.NURSERY: "Nursery",
-    SchoolLevelCode.PRIMARY: "Primary",
-    SchoolLevelCode.SECONDARY: "Secondary",
-}
-_CODE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
+_SLUG = re.compile(r"[^a-z0-9]+")
 
 
-def ordered(levels: Iterable[SchoolLevelCode]) -> list[SchoolLevelCode]:
-    chosen = set(levels)
-    return [lvl for lvl in LEVEL_ORDER if lvl in chosen]
-
-
-def default_name(levels: Iterable[SchoolLevelCode]) -> str:
-    """'Nursery and Primary', 'Secondary', 'Nursery, Primary and Secondary'."""
-    names = [_LEVEL_NAMES[lvl] for lvl in ordered(levels)]
-    if len(names) == 1:
-        return names[0]
-    return f"{', '.join(names[:-1])} and {names[-1]}"
-
-
-def default_code(levels: Iterable[SchoolLevelCode]) -> str:
-    return "_".join(lvl.value for lvl in ordered(levels))
+def code_from_name(name: str) -> str:
+    """'Nursery and Primary' -> 'nursery_and_primary' (at most 40 characters)."""
+    slug = _SLUG.sub("_", name.lower()).strip("_")[:40].strip("_")
+    return slug or "section"
 
 
 class SectionFeature(StrEnum):
@@ -81,14 +62,14 @@ FEATURE_NAMES = {
 }
 
 
-def default_features(levels: Iterable[SchoolLevelCode]) -> frozenset[SectionFeature]:
+def default_features(stages: Iterable[Stage]) -> frozenset[SectionFeature]:
     """Everything on, except boarding, which starts on only where there is secondary, and the AI
-    tutor, which starts off in a nursery-only section."""
-    chosen = set(levels)
+    tutor, which starts off in an early-years-only section."""
+    chosen = set(stages)
     features = set(SectionFeature)
-    if SchoolLevelCode.SECONDARY not in chosen:
+    if not any(s.is_secondary for s in chosen):
         features.discard(SectionFeature.BOARDING)
-    if chosen <= {SchoolLevelCode.NURSERY}:
+    if chosen <= {Stage.EARLY_CHILDHOOD}:
         features.discard(SectionFeature.AI_TUTOR)
     return frozenset(features)
 
@@ -102,44 +83,36 @@ def parse_features(values: Iterable[str]) -> frozenset[SectionFeature]:
 
 @dataclass(kw_only=True, eq=False)
 class Section(Entity):
+    """A group of levels. ``levels`` holds level codes and ``stages`` the stages they cover,
+    both filled from the school's level list by the repository."""
+
     tenant_id: UUID
     name: str
     code: str
-    levels: frozenset[SchoolLevelCode]
     created_at: datetime
+    levels: frozenset[str] = frozenset()
+    stages: frozenset[Stage] = frozenset()
     features: frozenset[SectionFeature] = frozenset()
 
     @classmethod
     def create(
-        cls,
-        *,
-        tenant_id: UUID,
-        levels: Iterable[SchoolLevelCode],
-        name: str | None,
-        now: datetime,
+        cls, *, tenant_id: UUID, name: str, stages: Iterable[Stage], now: datetime
     ) -> Section:
-        chosen = frozenset(levels)
-        if not chosen:
-            raise ValidationFailed("Each section needs at least one level.", code="empty_section")
+        clean = _name(name)
+        chosen = frozenset(stages)
         return cls(
             id=new_id(),
             tenant_id=tenant_id,
-            name=_name(name) if name else default_name(chosen),
-            code=default_code(chosen),
-            levels=chosen,
+            name=clean,
+            code=code_from_name(clean),
             created_at=now,
+            stages=chosen,
             features=default_features(chosen),
         )
 
     def rename(self, name: str) -> None:
         self.name = _name(name)
-
-    def regroup(self, levels: Iterable[SchoolLevelCode]) -> None:
-        chosen = frozenset(levels)
-        if not chosen:
-            raise ValidationFailed("Each section needs at least one level.", code="empty_section")
-        self.levels = chosen
-        self.code = default_code(chosen)
+        self.code = code_from_name(self.name)
 
     def offers(self, feature: SectionFeature) -> bool:
         return feature in self.features
@@ -149,12 +122,12 @@ class Section(Entity):
 
     @property
     def has_secondary(self) -> bool:
-        return SchoolLevelCode.SECONDARY in self.levels
+        return any(s.is_secondary for s in self.stages)
 
     @property
     def has_basic(self) -> bool:
-        """Nursery or primary: the levels a head teacher leads."""
-        return bool(self.levels & {SchoolLevelCode.NURSERY, SchoolLevelCode.PRIMARY})
+        """Early years or primary: the levels a head teacher leads."""
+        return bool(self.stages & {Stage.EARLY_CHILDHOOD, Stage.PRIMARY})
 
 
 def _name(value: str) -> str:
@@ -164,57 +137,6 @@ def _name(value: str) -> str:
             "Enter a section name of up to 60 characters.", details={"field": "name"}
         )
     return clean
-
-
-def default_arrangement(
-    levels: Iterable[SchoolLevelCode], *, nursery_with_primary: bool = True
-) -> list[frozenset[SchoolLevelCode]]:
-    """The usual grouping: nursery joins primary (unless the school runs it apart), secondary
-    stands alone."""
-    offered = set(levels)
-    groups: list[frozenset[SchoolLevelCode]] = []
-    basic = offered & {SchoolLevelCode.NURSERY, SchoolLevelCode.PRIMARY}
-    if nursery_with_primary and len(basic) == 2:
-        groups.append(frozenset(basic))
-    else:
-        groups.extend(frozenset({lvl}) for lvl in ordered(basic))
-    if SchoolLevelCode.SECONDARY in offered:
-        groups.append(frozenset({SchoolLevelCode.SECONDARY}))
-    return groups
-
-
-def check_arrangement(
-    groups: list[frozenset[SchoolLevelCode]], offered: frozenset[SchoolLevelCode]
-) -> None:
-    """Every offered level is in exactly one section, and no section is empty."""
-    if not groups:
-        raise ValidationFailed("Add at least one section.", code="no_sections")
-    seen: set[SchoolLevelCode] = set()
-    for group in groups:
-        if not group:
-            raise ValidationFailed("Each section needs at least one level.", code="empty_section")
-        twice = seen & group
-        if twice:
-            raise ValidationFailed(
-                f"{default_name(twice)} is in more than one section.",
-                details={"levels": sorted(lvl.value for lvl in twice)},
-                code="level_in_two_sections",
-            )
-        seen |= group
-    extra = seen - offered
-    if extra:
-        raise ValidationFailed(
-            f"Your school doesn't offer {default_name(extra)}.",
-            details={"levels": sorted(lvl.value for lvl in extra)},
-            code="level_not_offered",
-        )
-    missing = offered - seen
-    if missing:
-        raise ValidationFailed(
-            f"Put {default_name(missing)} in a section.",
-            details={"levels": sorted(lvl.value for lvl in missing)},
-            code="level_without_section",
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,11 +155,10 @@ class SectionScope:
     def everything(cls) -> SectionScope:
         return cls(whole_school=True, section_ids=frozenset(), levels=frozenset())
 
-    def covers(self, level: SchoolLevelCode | str) -> bool:
-        value = level.value if isinstance(level, SchoolLevelCode) else level
-        return self.whole_school or value in self.levels
+    def covers(self, level: str) -> bool:
+        return self.whole_school or level in self.levels
 
-    def require(self, level: SchoolLevelCode | str) -> None:
+    def require(self, level: str) -> None:
         if not self.covers(level):
             raise PermissionDenied(
                 "This belongs to another section of the school.", code="other_section"

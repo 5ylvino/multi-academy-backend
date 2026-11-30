@@ -178,9 +178,9 @@ class Billing:
             scope = await scope_of(uow, actor)
             if class_ids:
                 for c in classes.values():
-                    scope.require(c.school_level)
+                    scope.require(c.grade_level)
             else:
-                classes = {k: c for k, c in classes.items() if scope.covers(c.school_level)}
+                classes = {k: c for k, c in classes.items() if scope.covers(c.grade_level)}
             items = [
                 i
                 for i in await uow.finance.list_fee_items(include_inactive=False)
@@ -213,8 +213,8 @@ class Billing:
                     for i in items
                     if i.applies_to(
                         class_id=school_class.id,
-                        school_level=school_class.school_level.value,
-                        term=term.code.value,
+                        grade_level=school_class.grade_level,
+                        term_number=term.number,
                     )
                 ]
                 if not lines:

@@ -24,12 +24,6 @@ class TenantStatus(StrEnum):
     OFFBOARDED = "offboarded"
 
 
-class SchoolLevel(StrEnum):
-    NURSERY = "nursery"
-    PRIMARY = "primary"
-    SECONDARY = "secondary"
-
-
 _TRANSITIONS: MappingProxyType[TenantStatus, frozenset[TenantStatus]] = MappingProxyType(
     {
         TenantStatus.PENDING_VERIFICATION: frozenset({TenantStatus.TRIAL, TenantStatus.OFFBOARDED}),
@@ -81,7 +75,6 @@ class Tenant(AggregateRoot):
     name: str
     status: TenantStatus
     plan_code: str
-    school_levels: frozenset[SchoolLevel]
     country_code: str
     contact_email: str
     created_at: datetime
@@ -98,7 +91,6 @@ class Tenant(AggregateRoot):
         *,
         name: str,
         slug: Slug,
-        school_levels: frozenset[SchoolLevel],
         country_code: str,
         contact_email: str,
         plan_code: str,
@@ -109,10 +101,6 @@ class Tenant(AggregateRoot):
         if not 2 <= len(clean_name) <= 160:
             raise ValidationFailed(
                 "School name must be 2-160 characters.", details={"field": "name"}
-            )
-        if not school_levels:
-            raise ValidationFailed(
-                "Pick at least one school level.", details={"field": "school_levels"}
             )
         if len(country_code) != 2 or not country_code.isalpha():
             raise ValidationFailed(
@@ -127,7 +115,6 @@ class Tenant(AggregateRoot):
             name=clean_name,
             status=TenantStatus.PENDING_VERIFICATION,
             plan_code=plan_code,
-            school_levels=school_levels,
             country_code=country_code.upper(),
             contact_email=contact_email,
             created_at=now,

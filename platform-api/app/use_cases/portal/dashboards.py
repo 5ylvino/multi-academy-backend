@@ -192,7 +192,7 @@ class Dashboards:
             mine = (
                 None
                 if scope.whole_school
-                else {cid for cid, c in classes.items() if scope.covers(c.school_level)}
+                else {cid for cid, c in classes.items() if scope.covers(c.grade_level)}
             )
             home = Home(
                 generated_at=now,

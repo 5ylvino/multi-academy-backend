@@ -13,12 +13,12 @@ from pydantic import Field
 from app.domain.assessment.scheme import Band, ComponentKind, ComponentSpec
 from app.presentation.http.dependencies.auth import SchoolPrincipal
 from app.presentation.http.dependencies.context import UseCasesDep
-from app.presentation.http.v1.schemas import ApiModel
+from app.presentation.http.v1.schemas import LEVEL_PATTERN, ApiModel
 from app.use_cases.assessment.gradebook import Entry
 
 router = APIRouter(prefix="/assessment", tags=["assessment"])
 
-Level = Annotated[str, Path(pattern="^(nursery|primary|secondary)$")]
+Level = Annotated[str, Path(pattern=LEVEL_PATTERN)]
 Score = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
 
 
@@ -44,7 +44,7 @@ class ComponentResponse(ApiModel):
 
 
 class SchemeResponse(ApiModel):
-    school_level: str
+    grade_level: str
     components: list[ComponentResponse]
     locked: bool = Field(description="Marks exist this term; the parts can change next term.")
 
@@ -131,20 +131,18 @@ class SheetSummaryResponse(ApiModel):
     updated_at: datetime | None
 
 
-@router.get("/schemes/{school_level}", response_model=SchemeResponse)
-async def scheme(
-    school_level: Level, principal: SchoolPrincipal, uc: UseCasesDep
-) -> SchemeResponse:
-    return SchemeResponse.model_validate(await uc.assessment_setup.scheme(principal, school_level))
+@router.get("/schemes/{grade_level}", response_model=SchemeResponse)
+async def scheme(grade_level: Level, principal: SchoolPrincipal, uc: UseCasesDep) -> SchemeResponse:
+    return SchemeResponse.model_validate(await uc.assessment_setup.scheme(principal, grade_level))
 
 
-@router.put("/schemes/{school_level}", response_model=SchemeResponse)
+@router.put("/schemes/{grade_level}", response_model=SchemeResponse)
 async def save_scheme(
-    school_level: Level, body: SchemeRequest, principal: SchoolPrincipal, uc: UseCasesDep
+    grade_level: Level, body: SchemeRequest, principal: SchoolPrincipal, uc: UseCasesDep
 ) -> SchemeResponse:
     view = await uc.assessment_setup.save_scheme(
         principal,
-        school_level,
+        grade_level,
         [
             ComponentSpec(
                 code=c.code, name=c.name, kind=ComponentKind(c.kind), max_score=c.max_score
@@ -155,21 +153,19 @@ async def save_scheme(
     return SchemeResponse.model_validate(view)
 
 
-@router.get("/scales/{school_level}", response_model=list[BandModel])
-async def scale(
-    school_level: Level, principal: SchoolPrincipal, uc: UseCasesDep
-) -> list[BandModel]:
-    bands = await uc.assessment_setup.scale(principal, school_level)
+@router.get("/scales/{grade_level}", response_model=list[BandModel])
+async def scale(grade_level: Level, principal: SchoolPrincipal, uc: UseCasesDep) -> list[BandModel]:
+    bands = await uc.assessment_setup.scale(principal, grade_level)
     return [BandModel.model_validate(b) for b in bands]
 
 
-@router.put("/scales/{school_level}", response_model=list[BandModel])
+@router.put("/scales/{grade_level}", response_model=list[BandModel])
 async def save_scale(
-    school_level: Level, body: ScaleRequest, principal: SchoolPrincipal, uc: UseCasesDep
+    grade_level: Level, body: ScaleRequest, principal: SchoolPrincipal, uc: UseCasesDep
 ) -> list[BandModel]:
     bands = await uc.assessment_setup.save_scale(
         principal,
-        school_level,
+        grade_level,
         [
             Band(grade=b.grade, remark=b.remark, min_score=b.min_score, max_score=b.max_score)
             for b in body.bands

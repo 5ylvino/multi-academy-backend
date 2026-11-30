@@ -39,7 +39,7 @@ def _question(r: CbtQuestionRow) -> Question:
         id=r.id,
         tenant_id=r.tenant_id,
         subject_id=r.subject_id,
-        school_level=r.school_level,
+        grade_level=r.grade_level,
         topic=r.topic,
         content=Content.from_json(
             {
@@ -64,7 +64,7 @@ def _question_values(q: Question) -> dict[str, object]:
     c = q.content.to_json()
     return {
         "subject_id": q.subject_id,
-        "school_level": q.school_level,
+        "grade_level": q.grade_level,
         "topic": q.topic,
         "kind": c["kind"],
         "prompt": c["prompt"],
@@ -86,7 +86,7 @@ def _exam(r: CbtExamRow) -> Exam:
         title=r.title,
         instructions=r.instructions,
         subject_id=r.subject_id,
-        school_level=r.school_level,
+        grade_level=r.grade_level,
         class_ids=frozenset(r.class_ids),
         term_id=r.term_id,
         kind=ExamKind(r.kind),
@@ -227,7 +227,7 @@ class SqlCbtRepository:
         if subject_id is not None:
             stmt = stmt.where(q.subject_id == subject_id)
         if levels is not None:
-            stmt = stmt.where(q.school_level.in_(sorted(levels)))
+            stmt = stmt.where(q.grade_level.in_(sorted(levels)))
         if topic:
             stmt = stmt.where(func.lower(q.topic) == topic.strip().lower())
         if difficulty is not None:
@@ -256,7 +256,7 @@ class SqlCbtRepository:
                 tenant_id=self._tid,
                 id=exam.id,
                 subject_id=exam.subject_id,
-                school_level=exam.school_level,
+                grade_level=exam.grade_level,
                 term_id=exam.term_id,
                 kind=exam.kind.value,
                 created_by=exam.created_by,
@@ -297,7 +297,7 @@ class SqlCbtRepository:
                 return Page(items=[], next_cursor=None)
             stmt = stmt.where(e.class_ids.overlap(sorted(class_ids)))
         if levels is not None:
-            stmt = stmt.where(e.school_level.in_(sorted(levels)))
+            stmt = stmt.where(e.grade_level.in_(sorted(levels)))
         if subject_id is not None:
             stmt = stmt.where(e.subject_id == subject_id)
         if status is not None:

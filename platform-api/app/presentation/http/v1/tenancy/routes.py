@@ -46,14 +46,14 @@ async def register_school(
         RegisterSchoolCommand(
             school_name=body.school_name,
             slug=body.slug,
-            school_levels=list(body.school_levels),
+            structure=body.structure,
+            levels=list(body.levels) if body.levels is not None else None,
             country_code=body.country_code,
             timezone=body.timezone,
             admin_full_name=body.admin_full_name,
             admin_email=body.admin_email,
             admin_password=body.admin_password,
             client_ip=client.ip_address,
-            nursery_with_primary=body.nursery_with_primary,
             sections=[(p.name, list(p.levels)) for p in body.sections]
             if body.sections is not None
             else None,

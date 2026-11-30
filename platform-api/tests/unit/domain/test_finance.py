@@ -117,27 +117,38 @@ def test_fee_item_scope_and_terms() -> None:
         tenant_id=TENANT,
         name="  Tuition  ",
         amount=ngn(5_000_000),
-        school_level="primary",
+        grade_level="p4",
         class_id=None,
-        terms=frozenset({"first"}),
+        term_numbers=frozenset({1}),
         mandatory=True,
         now=NOW,
     )
     assert tuition.name == "Tuition"
-    assert tuition.applies_to(class_id=class_id, school_level="primary", term="first")
-    assert not tuition.applies_to(class_id=class_id, school_level="primary", term="second")
-    assert not tuition.applies_to(class_id=class_id, school_level="secondary", term="first")
+    assert tuition.applies_to(class_id=class_id, grade_level="p4", term_number=1)
+    assert not tuition.applies_to(class_id=class_id, grade_level="p4", term_number=2)
+    assert not tuition.applies_to(class_id=class_id, grade_level="jss1", term_number=1)
     tuition.active = False
-    assert not tuition.applies_to(class_id=class_id, school_level="primary", term="first")
+    assert not tuition.applies_to(class_id=class_id, grade_level="p4", term_number=1)
 
     with pytest.raises(ValidationFailed):
         FeeItem.create(
             tenant_id=TENANT,
             name="Both",
             amount=ngn(1),
-            school_level="primary",
+            grade_level="p4",
             class_id=class_id,
-            terms=frozenset(),
+            term_numbers=frozenset(),
+            mandatory=True,
+            now=NOW,
+        )
+    with pytest.raises(ValidationFailed):
+        FeeItem.create(
+            tenant_id=TENANT,
+            name="Seventh term",
+            amount=ngn(1),
+            grade_level=None,
+            class_id=None,
+            term_numbers=frozenset({7}),
             mandatory=True,
             now=NOW,
         )
@@ -146,9 +157,9 @@ def test_fee_item_scope_and_terms() -> None:
             tenant_id=TENANT,
             name="Zero",
             amount=ngn(0),
-            school_level=None,
+            grade_level=None,
             class_id=None,
-            terms=frozenset(),
+            term_numbers=frozenset(),
             mandatory=True,
             now=NOW,
         )

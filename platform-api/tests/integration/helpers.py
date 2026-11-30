@@ -13,6 +13,14 @@ from app.use_cases.identity.create_platform_user import CreatePlatformUserComman
 from tests.integration.conftest import Mailbox
 
 ADMIN_PASSWORD = "Strong-Passphrase-2026"
+PRIMARY_AND_SECONDARY = [f"p{n}" for n in range(1, 7)] + [
+    "jss1",
+    "jss2",
+    "jss3",
+    "ss1",
+    "ss2",
+    "ss3",
+]
 
 
 async def register_and_verify(
@@ -24,13 +32,14 @@ async def register_and_verify(
     email: str,
     **extra: Any,
 ) -> dict[str, Any]:
-    """Registers and verifies a school (primary and secondary unless ``extra`` says otherwise)."""
+    """Registers and verifies a school (Primary 1 to SS 3, in a "Primary" and a "Secondary"
+    section, unless ``extra`` says otherwise)."""
     resp = await client.post(
         "/api/v1/schools",
         json={
             "school_name": f"{slug.title()} Academy",
             "slug": slug,
-            "school_levels": ["primary", "secondary"],
+            "levels": PRIMARY_AND_SECONDARY,
             "admin_full_name": "Ngozi Eze",
             "admin_email": email,
             "admin_password": ADMIN_PASSWORD,
@@ -204,6 +213,6 @@ async def invite_body(
     """An invite request; heads and teachers are placed in the fitting section."""
     body: dict[str, Any] = {"email": email, "full_name": name, "roles": [role]}
     if role in SECTION_ROLES:
-        want = "secondary" if role in {"principal", "vice_principal"} else (level or "primary")
+        want = "jss1" if role in {"principal", "vice_principal"} else (level or "p4")
         body["section_ids"] = [await section_id(client, director, want)]
     return body

@@ -207,7 +207,7 @@ class CbtTaking:
             if exam is None or exam.status is not ExamStatus.PUBLISHED:
                 raise NotFound("Exam not found.")
             await self._enrolled(uow, exam, actor.user_id)
-            await require_feature(uow, exam.school_level, SectionFeature.CBT)
+            await require_feature(uow, exam.grade_level, SectionFeature.CBT)
             items = await uow.cbt.items(exam.id)
             tries = await uow.cbt.attempts_of(exam.id, actor.user_id)
             current = next((a for a in tries if a.status is AttemptStatus.IN_PROGRESS), None)

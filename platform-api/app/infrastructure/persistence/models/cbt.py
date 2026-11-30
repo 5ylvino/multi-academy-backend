@@ -34,7 +34,7 @@ class CbtQuestionRow(Base):
     tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     subject_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
-    school_level: Mapped[str] = mapped_column(String(16))
+    grade_level: Mapped[str] = mapped_column(String(16))
     topic: Mapped[str | None] = mapped_column(String(120))
     kind: Mapped[str] = mapped_column(String(24))
     prompt: Mapped[str] = mapped_column(Text)
@@ -66,11 +66,16 @@ class CbtQuestionRow(Base):
             "kind IN ('single_choice', 'multiple_choice', 'true_false', 'numeric', 'short_text')",
             name="kind_known",
         ),
-        CheckConstraint("school_level IN ('nursery', 'primary', 'secondary')", name="level_known"),
+        ForeignKeyConstraint(
+            ["tenant_id", "grade_level"],
+            ["grade_levels.tenant_id", "grade_levels.code"],
+            ondelete="RESTRICT",
+            name="fk_cbt_questions_grade_level_grade_levels",
+        ),
         CheckConstraint("difficulty IN ('easy', 'medium', 'hard')", name="difficulty_known"),
         CheckConstraint("status IN ('active', 'retired')", name="status_known"),
         CheckConstraint("points > 0 AND points <= 100", name="points_range"),
-        Index("ix_cbt_questions_bank", "tenant_id", "subject_id", "school_level", "status"),
+        Index("ix_cbt_questions_bank", "tenant_id", "subject_id", "grade_level", "status"),
     )
 
 
@@ -82,7 +87,7 @@ class CbtExamRow(Base):
     title: Mapped[str] = mapped_column(String(160))
     instructions: Mapped[str | None] = mapped_column(Text)
     subject_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
-    school_level: Mapped[str] = mapped_column(String(16))
+    grade_level: Mapped[str] = mapped_column(String(16))
     class_ids: Mapped[list[UUID]] = mapped_column(ARRAY(PgUUID(as_uuid=True)))
     term_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     kind: Mapped[str] = mapped_column(String(12))
@@ -125,7 +130,12 @@ class CbtExamRow(Base):
             "results_policy IN ('after_submit', 'after_close', 'on_release')", name="policy_known"
         ),
         CheckConstraint("status IN ('draft', 'published', 'cancelled')", name="status_known"),
-        CheckConstraint("school_level IN ('nursery', 'primary', 'secondary')", name="level_known"),
+        ForeignKeyConstraint(
+            ["tenant_id", "grade_level"],
+            ["grade_levels.tenant_id", "grade_levels.code"],
+            ondelete="RESTRICT",
+            name="fk_cbt_exams_grade_level_grade_levels",
+        ),
         CheckConstraint("cardinality(class_ids) > 0", name="has_classes"),
         CheckConstraint("closes_at > opens_at", name="window_order"),
         CheckConstraint("duration_minutes BETWEEN 1 AND 360", name="duration_range"),

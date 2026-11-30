@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.shared.errors import ValidationFailed
 from app.domain.shared.value_objects import Page, Slug
-from app.domain.tenancy.tenant import SchoolLevel, Tenant, TenantStatus
+from app.domain.tenancy.tenant import Tenant, TenantStatus
 from app.domain.tenancy.verification import EmailVerification
 from app.infrastructure.persistence.models.tenancy import EmailVerificationRow, TenantRow
 
@@ -24,7 +24,6 @@ def _to_domain(row: TenantRow) -> Tenant:
         status=TenantStatus(row.status),
         status_reason=row.status_reason,
         plan_code=row.plan_code,
-        school_levels=frozenset(SchoolLevel(v) for v in row.school_levels),
         country_code=row.country_code,
         timezone=row.timezone,
         contact_email=row.contact_email,
@@ -69,7 +68,6 @@ class SqlTenantRepository:
                 status=tenant.status.value,
                 status_reason=tenant.status_reason,
                 plan_code=tenant.plan_code,
-                school_levels=sorted(level.value for level in tenant.school_levels),
                 country_code=tenant.country_code,
                 timezone=tenant.timezone,
                 contact_email=tenant.contact_email,
@@ -89,7 +87,6 @@ class SqlTenantRepository:
                 status=tenant.status.value,
                 status_reason=tenant.status_reason,
                 plan_code=tenant.plan_code,
-                school_levels=sorted(level.value for level in tenant.school_levels),
                 timezone=tenant.timezone,
                 trial_ends_at=tenant.trial_ends_at,
                 config_version=tenant.config_version,

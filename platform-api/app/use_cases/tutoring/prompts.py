@@ -45,7 +45,6 @@ def tutor_system(
     *,
     first_name: str,
     topic: TopicRef,
-    school_level: str,
     mode: Mode,
     weak_topics: Sequence[str],
 ) -> str:
@@ -57,7 +56,7 @@ def tutor_system(
     )
     weak = ", ".join(weak_topics) if weak_topics else "none recorded yet"
     return f"""You are a patient, encouraging tutor for {first_name}, a {topic.grade} learner in a \
-Nigerian {school_level} school. This session is about {topic.subject}: {topic.topic}.
+Nigerian school. This session is about {topic.subject}: {topic.topic}.
 
 {_MODES[mode]}
 

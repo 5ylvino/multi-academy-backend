@@ -14,6 +14,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
+from app.domain.academics.grade_levels import is_final, next_grade
 from app.domain.academics.promotion import (
     MAX_BATCH,
     Outcome,
@@ -91,9 +92,21 @@ class StudentStanding:
 
 
 @dataclass(frozen=True, slots=True)
+class NextClass:
+    id: UUID
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
 class PromotionSheet:
     class_id: UUID
     class_name: str
+    grade_level: str
+    #: The level students move up to, or None when this is the school's last level.
+    next_level: str | None
+    next_level_name: str | None
+    #: Active classes of the next level, to pick from when promoting.
+    next_classes: list[NextClass]
     session_id: UUID
     session_name: str
     pass_mark: Decimal
@@ -134,7 +147,7 @@ class Promotions:
             cls = await uow.academics.get_class(class_id)
             if cls is None:
                 raise NotFound("Class not found.")
-            (await scope_of(uow, actor)).require(cls.school_level)
+            (await scope_of(uow, actor)).require(cls.grade_level)
             session = await _session(uow, session_id, "session_id")
             roster = {e.student_id for e in await uow.academics.roster(cls.id, session.id)}
             decided = {
@@ -143,10 +156,28 @@ class Promotions:
             students = roster | set(decided)
             averages = await _averages(uow, session.id, students)
             names = await uow.users.school_names(students)
+            levels = await uow.sections.grade_levels()
+            following = next_grade(levels, cls.grade_level)
+            next_classes = (
+                [
+                    NextClass(c.id, c.name)
+                    for c in sorted(
+                        await uow.academics.list_classes(
+                            level=following.code, include_inactive=False
+                        ),
+                        key=lambda c: c.code,
+                    )
+                ]
+                if following
+                else []
+            )
+        final = is_final(levels, cls.grade_level)
         lines = []
         for student_id in students:
             avg = session_average(averages.get(student_id, []))
             outcome = suggest(avg, mark)
+            if outcome is Outcome.PROMOTE and final:
+                outcome = Outcome.GRADUATE
             record = decided.get(student_id)
             lines.append(
                 StudentStanding(
@@ -162,6 +193,10 @@ class Promotions:
         return PromotionSheet(
             class_id=cls.id,
             class_name=cls.name,
+            grade_level=cls.grade_level,
+            next_level=following.code if following else None,
+            next_level_name=following.name if following else None,
+            next_classes=next_classes,
             session_id=session.id,
             session_name=session.name,
             pass_mark=mark,
@@ -196,7 +231,7 @@ class Promotions:
             if source is None:
                 raise NotFound("Class not found.")
             scope = await scope_of(uow, actor)
-            scope.require(source.school_level)
+            scope.require(source.grade_level)
             old = await _session(uow, from_session_id, "from_session_id")
             new = await _session(uow, to_session_id, "to_session_id")
             if new.starts_on <= old.starts_on:
@@ -211,6 +246,7 @@ class Promotions:
                     details={"field": "decisions", "student_ids": [str(s) for s in missing]},
                 )
             targets = await self._targets(uow, scope, source, decisions)
+            await self._check_levels(uow, source, decisions, targets)
             averages = await _averages(uow, old.id, {d.student_id for d in decisions})
             names = await uow.users.school_names({d.student_id for d in decisions})
             now = self._clock.now()
@@ -234,6 +270,34 @@ class Promotions:
         return [PromotionView.of(p) for p in done]
 
     @staticmethod
+    async def _check_levels(
+        uow: UnitOfWork,
+        source: SchoolClass,
+        decisions: list[DecisionInput],
+        targets: dict[UUID, SchoolClass],
+    ) -> None:
+        """Promotion goes to a later level and repeating stays on the same level."""
+        order = {g.code: g.ordinal for g in await uow.sections.grade_levels(include_inactive=True)}
+        here = order.get(source.grade_level, 0)
+        for d in decisions:
+            target = targets.get(d.to_class_id) if d.to_class_id else source
+            if target is None or not d.outcome.enrols:
+                continue
+            there = order.get(target.grade_level, 0)
+            if d.outcome is Outcome.PROMOTE and there <= here:
+                raise ValidationFailed(
+                    "Promote into a class of a later level.",
+                    details={"field": "to_class_id", "student_id": str(d.student_id)},
+                    code="not_a_later_level",
+                )
+            if d.outcome is Outcome.REPEAT and there != here:
+                raise ValidationFailed(
+                    "A student who repeats stays on the same level.",
+                    details={"field": "to_class_id", "student_id": str(d.student_id)},
+                    code="not_the_same_level",
+                )
+
+    @staticmethod
     async def _targets(
         uow: UnitOfWork, scope: SectionScope, source: SchoolClass, decisions: list[DecisionInput]
     ) -> dict[UUID, SchoolClass]:
@@ -246,7 +310,7 @@ class Promotions:
                 raise ValidationFailed(
                     "Pick an active class for next session.", details={"field": "to_class_id"}
                 )
-            scope.require(target.school_level)
+            scope.require(target.grade_level)
             targets[target_id] = target
         return targets
 

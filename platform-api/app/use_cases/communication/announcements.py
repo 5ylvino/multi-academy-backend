@@ -302,7 +302,7 @@ class Announcements:
         if scope.whole_school:
             return None
         classes = await uow.academics.list_classes(level=None, include_inactive=True)
-        mine = {c.id for c in classes if scope.covers(c.school_level)}
+        mine = {c.id for c in classes if scope.covers(c.grade_level)}
         return frozenset(mine | await uow.academics.classes_taught_by(actor.user_id))
 
     @staticmethod
@@ -321,7 +321,7 @@ class Announcements:
             scope = await scope_of(uow, actor)
             if scope.whole_school:
                 return audience
-            mine = {c.id for c in classes if scope.covers(c.school_level)}
+            mine = {c.id for c in classes if scope.covers(c.grade_level)}
             if audience.class_ids:
                 if not audience.class_ids <= mine:
                     raise PermissionDenied(
@@ -371,7 +371,7 @@ async def reader_of(uow: UnitOfWork, actor: Principal) -> Reader:
             classes |= {
                 c.id
                 for c in await uow.academics.list_classes(level=None, include_inactive=False)
-                if scope.covers(c.school_level)
+                if scope.covers(c.grade_level)
             }
     return Reader(user_id=actor.user_id, roles=roles, class_ids=frozenset(classes))
 

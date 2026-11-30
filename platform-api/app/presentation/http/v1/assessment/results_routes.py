@@ -27,14 +27,14 @@ class CardStudent(ApiModel):
 class CardClass(ApiModel):
     id: UUID
     name: str
-    school_level: str
+    grade_level: str
     class_teacher: str | None
 
 
 class CardTerm(ApiModel):
     id: UUID
     name: str
-    code: str
+    number: int = Field(description="The term's place in its session (1 = first).")
     session_name: str
     starts_on: date
     ends_on: date

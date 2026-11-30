@@ -57,7 +57,7 @@ class ProfileInput:
 class SubjectRef:
     id: UUID
     name: str
-    school_level: str
+    grade_level: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +119,7 @@ async def _subjects(uow: UnitOfWork, ids: set[UUID]) -> dict[UUID, SubjectRef]:
     for sid in sorted(ids):
         s = await uow.academics.get_subject(sid)
         if s is not None:
-            out[sid] = SubjectRef(id=s.id, name=s.name, school_level=s.school_level.value)
+            out[sid] = SubjectRef(id=s.id, name=s.name, grade_level=s.grade_level)
     return out
 
 
@@ -153,7 +153,7 @@ class TeacherTutoring:
                     specialisations=list(p.specialisations),
                     subjects=sorted(
                         (subjects[s] for s in p.subject_ids if s in subjects),
-                        key=lambda r: (r.school_level, r.name),
+                        key=lambda r: (r.grade_level, r.name),
                     ),
                     levels=sorted(p.levels),
                     fee_minor=p.fee_minor,
@@ -244,7 +244,7 @@ class TeacherTutoring:
                 raise ValidationFailed(
                     "Choose your school's subjects.", details={"field": "subject_ids"}
                 )
-            levels = {s.school_level for s in subjects.values()}
+            levels = {s.grade_level for s in subjects.values()}
             existing = await uow.tutoring.get_profile(actor.user_id, for_update=True)
             if existing is None:
                 profile = TutorProfile.create(
@@ -640,7 +640,7 @@ class TeacherTutoring:
             own_teacher = await uow.academics.subject_teacher(learner.class_id, subject_id)
             level_teachers: set[UUID] = set()
             for cls in await uow.academics.list_classes(
-                level=learner.school_level, include_inactive=False
+                level=learner.grade_level, include_inactive=False
             ):
                 teacher = (await uow.academics.class_subject_teachers(cls.id)).get(subject_id)
                 if teacher is not None:
@@ -650,7 +650,7 @@ class TeacherTutoring:
                 for p in await uow.tutoring.profiles(
                     statuses={ProfileStatus.LISTED}, subject_id=subject_id
                 )
-                if learner.school_level in p.levels
+                if learner.grade_level in p.levels
             }
             all_profiles = {
                 p.user_id: p

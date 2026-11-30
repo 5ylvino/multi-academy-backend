@@ -4,7 +4,8 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 30 Nov 2026 (final backend end-to-end pass). Next: the owner console frontend; hosting is the owner's decision.
+Last updated: 30 Nov 2026 (domain redesign, step R1 done). Next: R2 to R8 of
+`platform-api/docs/domain-redesign.md`, then the owner console frontend; hosting is the owner's decision.
 
 ---
 
@@ -107,9 +108,10 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `b3eb2c2` | Inventory: stock items with units, SKU, reorder levels and location; append-only movements (receive with cost, issue to a person, return, write-off, count adjustment) with balance after each; never below zero; low-stock flag and event; store summary with value |
 | `a6ae592` | Budgets and expenses: school expense categories, a budget per category per term, expenses recorded by one person and approved by another (DB-enforced), posted to the ledger, over-budget approval needs a note, voids reverse, receipts attached, budget-against-actual report |
 | `39f1562` | Platform billing: plan prices (base + per student, per term by default), a subscription per school, invoices issued a week ahead, reminders, 14-day grace then suspension, payment (platform Paystack account, recorded bank transfer, or waiver) reinstates only billing suspensions; emailed pay link that works while suspended; console list/record/void/change plan/run; worker every 15 minutes |
+| R1 (domain redesign) | Levels and terms are data, not the old system's enums: each school keeps an ordered list of levels (`grade_levels`: code, name, order, ISCED stage, section) set from a preset at sign-up (`structure`: `nigeria` by default, `british`, `american`; `levels` narrows it, `sections` groups it), edited later (add, rename, re-order, retire, restore; audited); every table that held a band now holds a level code with a foreign key; sections group levels and role fit (principal/head teacher) follows the stage; terms are numbered by date in their session with default names ("First Term") or the school's own; fee items name terms by number; promotion follows the level order (next level and its classes on the sheet, graduate in the last level, `not_a_later_level`, `not_the_same_level`); the legacy importer maps old bands and class names onto the school's levels ("JSS 1A" to JSS 1, "Pry 4" to Primary 4) and splits an old subject into one per level of its classes |
 | `5f285a9` | Audit trail: every change recorded with who, what, field changes, request id, IP and device; append-only and RLS-protected; search, CSV export and plain-English labels for school leaders and owner staff; tests that fail when a new use case forgets to audit |
 
-**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0031`:
+**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0033`:
 
 1. `0001` foundation, identity, tenancy, platform
 2. `0002` school users, invites, academics
@@ -163,9 +165,13 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 30. `0030` flags `insights.at_risk` (on by default) and `ai.report_comments` (off by default)
 31. `0031` people records (RLS; unique admission number per school) and admission counters;
     `school_users.email` nullable for students only (check constraint)
+32. `0032` legacy id map
+33. `0033` grade levels (RLS; ordinal unique and deferrable; FK from every table that holds a
+    level), `academic_section_levels` and `tenants.school_levels` dropped, terms numbered
+    (`academic_terms.number`, unique per session, deferrable), `finance_fee_items.term_numbers`
 
-**Quality at last run:** 699 tests pass, coverage 92%, ruff, mypy --strict and the 5
-import-linter contracts clean.
+**Quality at last run:** 747 tests pass, coverage 92%, ruff, mypy --strict and the 5
+import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
 session). Build it once locally: `docker compose up --build`.
@@ -202,7 +208,17 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
      term now all answer 422 `no_current_term` (budgets said 404, insights and tutor 409), with a
      test; the CLI help now lists report cards and fee balances.
    - Repeat the pass per screen once each frontend is wired to `/api/v1`.
-6. Frontends: owner console, then school app.
+6. **Domain redesign (owner, 30 Nov 2026):** drop everything that copied the old system's layout
+   and design on merit, for Nigerian schools at a top software-quality bar ("US standard" means
+   quality, not a US school model). Audit, target model and order of work:
+   `platform-api/docs/domain-redesign.md`.
+   - R1 **done**: levels and terms as data, sections over levels, promotion by level.
+   - R2 next: SS subject combinations; meeting links on timetable periods.
+   - R3 to R8: assessment settings and ratings with an academic record (old cards become
+     historical records), attendance sessions and absence alerts, fee schedules and instalment
+     plans, admission-number pattern and NDPA consent, external exams (WAEC/NECO/JAMB/BECE),
+     importer and end-to-end pass.
+7. Frontends: owner console, then school app.
 
 Follow-ups noted:
 
@@ -344,6 +360,10 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | One-time passwords for students are shown once and never stored in clear | The school prints or reads them to the student; a lost one is reset, not recovered |
 | Old-system password hashes are kept and upgraded at sign-in | Nobody has to reset their password at cutover; each hash becomes Argon2id the first time it's used |
 | The server keeps the exam clock | A student's device clock can't be trusted; deadlines, the grace period and auto-submission are all decided on the server |
+| Levels are each school's own ordered list, with an ISCED stage, from a preset (Nigerian by default) | The old three bands had no class levels, so promotion, fees and exam entries couldn't be per level; stages let features reason about age bands without hard-coding any country's names |
+| Level codes never change; levels are retired, not deleted | Classes, subjects, fees, schemes and history refer to them by code |
+| Terms are numbered by date, not named by an enum | Three terms stay the Nigerian default, but a school with another calendar works without code changes |
+| The legacy importer only maps old data into this model | The owner's rule: the new design is chosen on merit and the old system never shapes it |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 
 ## 7. Conventions

@@ -81,7 +81,7 @@ def test_calendar_events() -> None:
         {"title": "x"},
         {"ends_on": date(2026, 12, 1)},
         {"ends_on": date(2027, 6, 1)},
-        {"levels": frozenset({"college"})},
+        {"levels": frozenset({"Not A Code!"})},
         {"start_time": "09:00"},
         {"start_time": "10:00", "end_time": "09:00"},
     ):

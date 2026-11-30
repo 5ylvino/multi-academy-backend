@@ -29,7 +29,7 @@ class Learner:
     id: UUID
     first_name: str
     full_name: str
-    school_level: str
+    grade_level: str
     class_id: UUID
     class_name: str
     grade: str
@@ -94,20 +94,28 @@ async def learner_context(
     if cls is None:
         raise Conflict("You haven't been put in a class yet.", code="not_in_class")
     if require_tutor:
-        await require_feature(uow, cls.school_level, SectionFeature.AI_TUTOR)
+        await require_feature(uow, cls.grade_level, SectionFeature.AI_TUTOR)
     subjects: dict[UUID, str] = {}
     for sid in sorted(cls.subject_ids):
         subject = await uow.academics.get_subject(sid)
         if subject is not None and subject.active:
             subjects[sid] = subject.name
     full = user.full_name.strip()
+    level = next(
+        (
+            g
+            for g in await uow.sections.grade_levels(include_inactive=True)
+            if g.code == cls.grade_level
+        ),
+        None,
+    )
     return Learner(
         id=learner_id,
         first_name=full.split(" ")[0] if full else "there",
         full_name=full,
-        school_level=cls.school_level.value,
+        grade_level=cls.grade_level,
         class_id=cls.id,
         class_name=cls.name,
-        grade=grade_of(cls.name),
+        grade=level.name if level else grade_of(cls.name),
         subjects=subjects,
     )

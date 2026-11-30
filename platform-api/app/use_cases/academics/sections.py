@@ -8,29 +8,26 @@ Scope rules (applied by every academic use case through :func:`scope_of`):
 - Other staff (bursar, nurse, guard, driver, office staff not in a section) serve the whole
   school; their permissions already limit what they can do.
 
-Role fit: the principal and vice principal head sections that include secondary; the head
-teacher and assistant head teacher head sections that include nursery or primary.
+Role fit: the principal and vice principal head sections that include secondary levels; the
+head teacher and assistant head teacher head sections that include early-years or primary
+levels. A level's stage decides, so the rule holds whatever the levels are called.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from typing import Any
 from uuid import UUID
 
+from app.domain.academics.grade_levels import check_code, check_grouping
 from app.domain.academics.sections import (
     FEATURE_NAMES,
     Section,
     SectionFeature,
     SectionScope,
-    check_arrangement,
-    default_arrangement,
-    default_name,
-    ordered,
     parse_features,
 )
-from app.domain.academics.structure import SchoolLevelCode
 from app.domain.identity.roles import Realm, SchoolRole
 from app.domain.shared.errors import (
     Conflict,
@@ -83,7 +80,7 @@ async def sectioned_roles(uow: UnitOfWork) -> frozenset[str]:
     return SECTION_ROLES | frozenset(await uow.sections.per_section_roles())
 
 
-ARRANGE = "school_levels:manage"
+ARRANGE = "grade_levels:manage"
 ASSIGN = "staff:update"
 
 
@@ -105,7 +102,7 @@ async def scope_for(uow: UnitOfWork, user_id: UUID, roles: Iterable[str]) -> Sec
     return SectionScope(
         whole_school=False,
         section_ids=frozenset(s.id for s in sections),
-        levels=frozenset(lvl.value for s in sections for lvl in s.levels),
+        levels=frozenset(lvl for s in sections for lvl in s.levels),
     )
 
 
@@ -118,7 +115,7 @@ async def student_level(uow: UnitOfWork, student_id: UUID) -> str | None:
     if class_id is None:
         return None
     school_class = await uow.academics.get_class(class_id)
-    return school_class.school_level.value if school_class else None
+    return school_class.grade_level if school_class else None
 
 
 async def ensure_student_in_scope(uow: UnitOfWork, actor: Principal, student_id: UUID) -> None:
@@ -133,13 +130,10 @@ async def ensure_student_in_scope(uow: UnitOfWork, actor: Principal, student_id:
         )
 
 
-async def require_feature(
-    uow: UnitOfWork, level: SchoolLevelCode | str, feature: SectionFeature
-) -> None:
+async def require_feature(uow: UnitOfWork, level: str, feature: SectionFeature) -> None:
     """The section that holds this level must have the feature switched on."""
-    value = level.value if isinstance(level, SchoolLevelCode) else level
     for section in await uow.sections.list_sections():
-        if value in {lvl.value for lvl in section.levels}:
+        if level in section.levels:
             if not section.offers(feature):
                 raise FeatureDisabled(
                     f"{FEATURE_NAMES[feature]} isn't used in {section.name}.",
@@ -195,20 +189,20 @@ async def ensure_works_in(uow: UnitOfWork, user_id: UUID, level: str, field: str
 
 
 def check_fit(roles: Iterable[str], sections: Iterable[Section]) -> None:
-    """A principal heads secondary; a head teacher heads nursery or primary."""
+    """A principal heads secondary levels; a head teacher heads early-years or primary."""
     held = set(roles)
     secondary_only = bool(held & SECONDARY_HEADS) and not held & BASIC_HEADS
     basic_only = bool(held & BASIC_HEADS) and not held & SECONDARY_HEADS
     for section in sections:
         if secondary_only and not section.has_secondary:
             raise ValidationFailed(
-                f"A principal or vice principal leads secondary, not {section.name}.",
+                f"A principal or vice principal leads secondary levels, not {section.name}.",
                 details={"field": "section_ids"},
                 code="role_section_mismatch",
             )
         if basic_only and not section.has_basic:
             raise ValidationFailed(
-                f"A head teacher leads nursery or primary, not {section.name}.",
+                f"A head teacher leads nursery or primary levels, not {section.name}.",
                 details={"field": "section_ids"},
                 code="role_section_mismatch",
             )
@@ -254,24 +248,6 @@ async def resolve_assignment(
     return chosen
 
 
-async def create_default_sections(
-    uow: UnitOfWork,
-    *,
-    tenant_id: UUID,
-    levels: Iterable[SchoolLevelCode],
-    nursery_with_primary: bool,
-    names: dict[frozenset[SchoolLevelCode], str] | None,
-    now: datetime,
-) -> list[Section]:
-    groups = default_arrangement(levels, nursery_with_primary=nursery_with_primary)
-    sections = [
-        Section.create(tenant_id=tenant_id, levels=g, name=(names or {}).get(g), now=now)
-        for g in groups
-    ]
-    await uow.sections.save_arrangement(sections, removed=[])
-    return sections
-
-
 # ---- views ---------------------------------------------------------------------------------
 
 
@@ -302,11 +278,8 @@ class SectionPlan:
     levels: list[str]
 
 
-def _levels(values: Iterable[str]) -> frozenset[SchoolLevelCode]:
-    try:
-        return frozenset(SchoolLevelCode(v) for v in values)
-    except ValueError as exc:
-        raise ValidationFailed("Unknown school level.", details={"field": "levels"}) from exc
+def _levels(values: Iterable[str]) -> frozenset[str]:
+    return frozenset(check_code(v, "levels") for v in values)
 
 
 class Sections:
@@ -341,36 +314,42 @@ class Sections:
         now = self._clock.now()
         async with self._uow_factory(Scope.tenant(tenant_id)) as uow:
             await uow.sections.lock()
-            tenant = await uow.tenants.get(tenant_id)
-            if tenant is None:
-                raise NotFound("School not found.")
-            offered = frozenset(SchoolLevelCode(lvl.value) for lvl in tenant.school_levels)
+            levels = {g.code: g for g in await uow.sections.grade_levels()}
             groups = [_levels(p.levels) for p in plans]
-            check_arrangement(groups, offered)
+            check_grouping([set(g) for g in groups], set(levels))
             current = {s.id: s for s in await uow.sections.list_sections()}
             kept_ids = [p.id for p in plans if p.id is not None]
             if len(set(kept_ids)) != len(kept_ids) or set(kept_ids) - current.keys():
                 raise ValidationFailed("Pick sections of your school.", details={"field": "id"})
-            before = {
-                s.id: (s.name, sorted(lvl.value for lvl in s.levels)) for s in current.values()
-            }
+            before = {s.id: (s.name, self._ordered(s.levels, levels)) for s in current.values()}
             result: list[Section] = []
+            placement: dict[str, UUID] = {}
             for plan, group in zip(plans, groups, strict=True):
+                stages = {levels[c].stage for c in group}
                 if plan.id is None:
-                    result.append(
-                        Section.create(tenant_id=tenant_id, levels=group, name=plan.name, now=now)
+                    if not plan.name:
+                        raise ValidationFailed("Name the new section.", details={"field": "name"})
+                    section = Section.create(
+                        tenant_id=tenant_id, name=plan.name, stages=stages, now=now
                     )
-                    continue
-                section = current[plan.id]
-                section.regroup(group)
-                if plan.name:
-                    section.rename(plan.name)
-                elif sorted(lvl.value for lvl in group) != before[section.id][1]:
-                    section.rename(default_name(group))
+                else:
+                    section = current[plan.id]
+                    if plan.name:
+                        section.rename(plan.name)
+                section.levels = group
+                section.stages = frozenset(stages)
+                placement.update(
+                    {c: section.id for c in group if levels[c].section_id != section.id}
+                )
                 result.append(section)
+            codes = [s.code for s in result]
+            if len(set(codes)) != len(codes):
+                raise ValidationFailed(
+                    "Give each section a different name.", code="section_name_taken"
+                )
             removed = [sid for sid in current if sid not in kept_ids]
             moving = {sid: await uow.sections.release_staff(sid) for sid in removed}
-            await uow.sections.save_arrangement(result, removed=removed)
+            await uow.sections.save_arrangement(result, removed=removed, placement=placement)
             for sid, people in moving.items():
                 takers = {s.id for s in result if s.levels & current[sid].levels}
                 await uow.sections.add_staff(takers, people, by=actor.user_id, now=now)
@@ -389,13 +368,16 @@ class Sections:
                     target_id=tenant_id,
                     before=[{"name": n, "levels": lv} for n, lv in before.values()],
                     after=[
-                        {"name": s.name, "levels": [lvl.value for lvl in ordered(s.levels)]}
-                        for s in result
+                        {"name": s.name, "levels": self._ordered(s.levels, levels)} for s in result
                     ],
                 )
             )
             await uow.commit()
         return await self.list_all(actor)
+
+    @staticmethod
+    def _ordered(codes: Iterable[str], levels: dict[str, Any]) -> list[str]:
+        return sorted(codes, key=lambda c: levels[c].ordinal if c in levels else 999)
 
     async def assign(
         self, actor: Principal, user_id: UUID, section_ids: list[UUID]
@@ -518,6 +500,7 @@ class Sections:
 
     async def _views(self, uow: UnitOfWork) -> list[SectionView]:
         sections = await uow.sections.list_sections()
+        levels = {g.code: g for g in await uow.sections.grade_levels()}
         staff = {s.id: await uow.sections.staff_of(s.id) for s in sections}
         everyone: set[UUID] = set().union(*staff.values()) if staff else set()
         users = {u: await uow.users.get(u) for u in everyone}
@@ -539,7 +522,7 @@ class Sections:
                     id=s.id,
                     name=s.name,
                     code=s.code,
-                    levels=[lvl.value for lvl in ordered(s.levels)],
+                    levels=self._ordered(s.levels, levels),
                     heads=sorted(heads, key=lambda h: h.full_name),
                     staff_count=len(staff[s.id]),
                     features=sorted(f.value for f in s.features),

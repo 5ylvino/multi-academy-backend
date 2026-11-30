@@ -21,8 +21,8 @@ from uuid import UUID
 from app.domain.shared.entity import Entity
 from app.domain.shared.errors import Conflict, ValidationFailed
 from app.domain.shared.ids import new_id
+from app.domain.shared.levels import level_code
 
-LEVELS = frozenset({"nursery", "primary", "secondary"})
 MAX_PROMPT = 4000
 MAX_OPTION = 500
 MAX_OPTIONS = 8
@@ -222,7 +222,7 @@ def check_points(points: str | int | float | Decimal) -> Decimal:
 class Question(Entity):
     tenant_id: UUID
     subject_id: UUID
-    school_level: str
+    grade_level: str
     topic: str | None
     content: Content
     points: Decimal
@@ -239,7 +239,7 @@ class Question(Entity):
         *,
         tenant_id: UUID,
         subject_id: UUID,
-        school_level: str,
+        grade_level: str,
         topic: str | None,
         content: Content,
         points: Decimal,
@@ -247,15 +247,12 @@ class Question(Entity):
         by: UUID,
         now: datetime,
     ) -> Question:
-        if school_level not in LEVELS:
-            raise ValidationFailed(
-                "Pick nursery, primary or secondary.", details={"field": "school_level"}
-            )
+        grade_level = level_code(grade_level)
         return cls(
             id=new_id(),
             tenant_id=tenant_id,
             subject_id=subject_id,
-            school_level=school_level,
+            grade_level=grade_level,
             topic=_text(topic, 120, "topic", required=False) or None if topic else None,
             content=content,
             points=points,

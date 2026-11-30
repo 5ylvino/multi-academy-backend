@@ -61,7 +61,7 @@ class TutorSession(Entity):
     learner_id: UUID
     started_by: UUID
     topic: TopicRef
-    school_level: str
+    grade_level: str
     subject_id: UUID | None
     mode: Mode
     status: SessionStatus = SessionStatus.OPEN
@@ -80,7 +80,7 @@ class TutorSession(Entity):
         learner_id: UUID,
         started_by: UUID,
         topic: TopicRef,
-        school_level: str,
+        grade_level: str,
         subject_id: UUID | None,
         mode: Mode,
         now: datetime,
@@ -91,7 +91,7 @@ class TutorSession(Entity):
             learner_id=learner_id,
             started_by=started_by,
             topic=topic,
-            school_level=school_level,
+            grade_level=grade_level,
             subject_id=subject_id,
             mode=mode,
             started_at=now,

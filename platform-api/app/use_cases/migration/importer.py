@@ -22,14 +22,15 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from app.domain.academics.grade_levels import GradeLevel
 from app.domain.academics.structure import (
     AcademicSession,
     Enrolment,
     SchoolClass,
-    SchoolLevelCode,
     Subject,
     Term,
     normalise_code,
+    number_terms,
 )
 from app.domain.assessment.repositories import StoredReportCard
 from app.domain.assessment.results import ResultRelease
@@ -138,7 +139,9 @@ class _State:
     sessions: dict[str, AcademicSession] = field(default_factory=dict)
     terms: dict[str, UUID] = field(default_factory=dict)
     classes: dict[str, UUID] = field(default_factory=dict)
-    subjects: dict[str, UUID] = field(default_factory=dict)
+    #: old subject id -> level code -> subject here (an old subject spanned several levels)
+    subjects: dict[str, dict[str, UUID]] = field(default_factory=dict)
+    levels: list[GradeLevel] = field(default_factory=list)
     current_session: AcademicSession | None = None
     student_class: dict[UUID, UUID] = field(default_factory=dict)
 
@@ -164,6 +167,7 @@ class LegacyImporter:
             if owner is None:
                 raise NotFound("The school has no director to record the import against.")
             state = _State(tenant_id=tenant.id, owner_id=owner.id, now=now)
+            state.levels = await uow.sections.grade_levels()
             await self._users(uow, source, state, report.kind("users"))
             await self._sessions(uow, source, state, report)
             await self._classes(uow, source, state, report.kind("classes"))
@@ -296,15 +300,15 @@ class LegacyImporter:
         st: _State,
         rep: KindReport,
     ) -> None:
-        """Put section staff in the section that holds their old school level."""
+        """Put section staff in the sections holding the levels of their old band."""
         email = user.email.value if user.email else str(user.id)
         wanted: list[UUID] | None = None
         try:
-            lvl = mapping.level(old.school_level) if old.school_level else None
+            stages = mapping.band_stages(old.school_level) if old.school_level else None
         except Unmappable:
-            lvl = None
-        if lvl is not None:
-            wanted = [s.id for s in sections if lvl.value in {x.value for x in s.levels}]
+            stages = None
+        if stages is not None:
+            wanted = [s.id for s in sections if s.stages & stages]
         try:
             chosen = await resolve_assignment(uow, user.roles, wanted or None)
         except DomainError:
@@ -377,8 +381,8 @@ class LegacyImporter:
                 trep.already += 1
                 continue
             try:
-                code = mapping.term_code(old_t.code, old_t.name)
-                same = next((t for t in target_terms[parent.id] if t.code is code), None)
+                number = mapping.term_number(old_t.code, old_t.name)
+                same = next((t for t in target_terms[parent.id] if t.number == number), None)
                 if same is not None:
                     st.terms[old_t.id] = same.id
                     added_t[old_t.id] = same.id
@@ -391,12 +395,17 @@ class LegacyImporter:
                 if t_start is None or t_end is None:
                     raise Unmappable("the term has no start or end date")
                 term = Term.create(
-                    session=parent, code=code, name=old_t.name, starts_on=t_start, ends_on=t_end
+                    session=parent, name=old_t.name, starts_on=t_start, ends_on=t_end
                 )
+                others = target_terms[parent.id]
+                if any(o.starts_on < term.ends_on and term.starts_on < o.ends_on for o in others):
+                    raise Unmappable("the term overlaps another term of its session")
+                number_terms([*others, term])
             except (Unmappable, DomainError) as exc:
                 trep.reject(f"{parent.name} {old_t.name}", _why(exc))
                 continue
             await uow.academics.add_term(term)
+            await uow.academics.renumber_terms(others)
             target_terms[parent.id].append(term)
             st.terms[old_t.id] = term.id
             added_t[old_t.id] = term.id
@@ -435,7 +444,7 @@ class LegacyImporter:
                 rep.already += 1
                 continue
             try:
-                level = mapping.level(old.school_level)
+                level = mapping.level_for_class(old.name, old.school_level, st.levels)
                 try:
                     code = normalise_code(old.code or "")
                 except DomainError:
@@ -454,7 +463,7 @@ class LegacyImporter:
                     tenant_id=st.tenant_id,
                     name=old.name,
                     code=code,
-                    school_level=level,
+                    grade_level=level,
                     capacity=old.capacity if old.capacity and old.capacity > 0 else None,
                     class_teacher_id=teacher,
                 )
@@ -484,60 +493,76 @@ class LegacyImporter:
     async def _subjects(
         self, uow: UnitOfWork, source: LegacySource, st: _State, rep: KindReport
     ) -> None:
+        """An old subject belonged to a band and listed its classes. Here a subject belongs to
+        one level, so each old subject becomes one subject per level of its classes (an old
+        "Mathematics" for JSS 1A and JSS 2A becomes Mathematics for JSS 1 and for JSS 2)."""
         known = await uow.legacy_ids.known("subject")
-        existing: dict[tuple[str, str], Subject] = {}
-        for lvl in SchoolLevelCode:
-            for s in await uow.academics.list_subjects(level=lvl.value):
-                existing[(s.code, lvl.value)] = s
+        existing: dict[tuple[str, str], Subject] = {
+            (s.code, s.grade_level): s for s in await uow.academics.list_subjects(level=None)
+        }
         ids = {s.id for s in existing.values()}
+        class_level: dict[UUID, str] = {
+            c.id: c.grade_level
+            for c in await uow.academics.list_classes(level=None, include_inactive=True)
+        }
         teachers: dict[str, list[str]] = defaultdict(list)
         for link in await source.subject_teachers():
             teachers[link.left].append(link.right)
         added: dict[str, UUID] = {}
         for old in await source.subjects():
             rep.read += 1
-            subject_id: UUID | None = None
-            if old.id in known and known[old.id] in ids:
-                subject_id = known[old.id]
-                rep.already += 1
-            else:
+            classes_by_level: dict[str, list[UUID]] = defaultdict(list)
+            for class_old in mapping.json_list(old.class_ids):
+                class_id = st.classes.get(class_old)
+                if class_id is not None and class_id in class_level:
+                    classes_by_level[class_level[class_id]].append(class_id)
+            try:
                 try:
-                    level = mapping.level(old.school_level)
-                    try:
-                        code = normalise_code(old.code or "")
-                    except DomainError:
-                        code = normalise_code(mapping.code_from(old.name, old.id))
-                except (Unmappable, DomainError) as exc:
-                    rep.reject(old.name, _why(exc))
-                    continue
-                same = existing.get((code, level.value))
-                if same is not None:
-                    subject_id = same.id
-                    rep.matched += 1
-                else:
-                    subject = Subject.create(
-                        tenant_id=st.tenant_id, name=old.name, code=code, school_level=level
-                    )
-                    subject.active = old.active
-                    await uow.academics.add_subject(subject)
-                    existing[(code, level.value)] = subject
-                    ids.add(subject.id)
-                    subject_id = subject.id
-                    rep.imported += 1
-                added[old.id] = subject_id
-            st.subjects[old.id] = subject_id
+                    code = normalise_code(old.code or "")
+                except DomainError:
+                    code = normalise_code(mapping.code_from(old.name, old.id))
+                if not classes_by_level:
+                    stages = mapping.band_stages(old.school_level)
+                    fitting = [g.code for g in st.levels if g.stage in stages]
+                    if len(fitting) != 1:
+                        raise Unmappable(
+                            "it isn't linked to any class, so its level isn't known; create it "
+                            "here for each level that takes it"
+                        )
+                    classes_by_level[fitting[0]] = []
+            except (Unmappable, DomainError) as exc:
+                rep.reject(old.name, _why(exc))
+                continue
             candidates = [t for t in teachers.get(old.id, []) if st.users.get(t)]
             if len(candidates) > 1:
                 rep.note(f"{old.name}: several teachers in the old system; check each class")
             teacher = self._teacher(st, candidates[0] if candidates else None, rep, old.name)
-            for class_old in mapping.json_list(old.class_ids):
-                class_id = st.classes.get(class_old)
-                if class_id is None:
-                    continue
-                cls = await uow.academics.get_class(class_id)
-                if cls is None or subject_id in cls.subject_ids:
-                    continue
-                await uow.academics.link_subject(class_id, subject_id, teacher)
+            for level, class_ids in classes_by_level.items():
+                key = f"{old.id}@{level}"
+                if key in known and known[key] in ids:
+                    subject_id = known[key]
+                    rep.already += 1
+                elif (same := existing.get((code, level))) is not None:
+                    subject_id = same.id
+                    added[key] = subject_id
+                    rep.matched += 1
+                else:
+                    subject = Subject.create(
+                        tenant_id=st.tenant_id, name=old.name, code=code, grade_level=level
+                    )
+                    subject.active = old.active
+                    await uow.academics.add_subject(subject)
+                    existing[(code, level)] = subject
+                    ids.add(subject.id)
+                    subject_id = subject.id
+                    added[key] = subject_id
+                    rep.imported += 1
+                st.subjects.setdefault(old.id, {})[level] = subject_id
+                for class_id in class_ids:
+                    cls = await uow.academics.get_class(class_id)
+                    if cls is None or subject_id in cls.subject_ids:
+                        continue
+                    await uow.academics.link_subject(class_id, subject_id, teacher)
         await uow.legacy_ids.remember("subject", added, st.now)
 
     # ---- class lists and parents ---------------------------------------------------------
@@ -694,11 +719,12 @@ class LegacyImporter:
                 f"{n} report card(s) for class {old_class}, term {old_term} were never approved in "
                 "the old system and were left out; finish them here"
             )
-        subject_for: dict[str, tuple[UUID, str]] = {}
-        for old_id, new_id in st.subjects.items():
-            subject = await uow.academics.get_subject(new_id)
-            if subject is not None:
-                subject_for[old_id] = (new_id, subject.name)
+        subject_names: dict[UUID, str] = {}
+        for per_level in st.subjects.values():
+            for new_id in per_level.values():
+                subject = await uow.academics.get_subject(new_id)
+                if subject is not None:
+                    subject_names[new_id] = subject.name
 
         def stand_in(name: str) -> UUID:
             return uuid5(NAMESPACE_URL, f"masms:legacy-subject:{st.tenant_id}:{name.casefold()}")
@@ -710,6 +736,11 @@ class LegacyImporter:
             if term is None or cls is None:  # pragma: no cover - mapped above
                 continue
             label = f"{cls.name} {term.name}"
+            subject_for = {
+                old_id: (per_level[cls.grade_level], subject_names[per_level[cls.grade_level]])
+                for old_id, per_level in st.subjects.items()
+                if cls.grade_level in per_level and per_level[cls.grade_level] in subject_names
+            }
             if await uow.assessment.get_release(term_id, class_id) is not None:
                 rep.matched += len(olds)
                 rep.note(f"{label}: already has results here; the old cards were left out")
@@ -760,11 +791,11 @@ class LegacyImporter:
                 CardContext(
                     class_id=cls.id,
                     class_name=cls.name,
-                    school_level=cls.school_level.value,
+                    grade_level=cls.grade_level,
                     class_teacher=names.get(cls.class_teacher_id) if cls.class_teacher_id else None,
                     term_id=term.id,
                     term_name=term.name,
-                    term_code=term.code.value,
+                    term_number=term.number,
                     session_name=session.name if session else "",
                     starts_on=term.starts_on,
                     ends_on=term.ends_on,

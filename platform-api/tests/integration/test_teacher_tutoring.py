@@ -106,7 +106,7 @@ async def test_teacher_tutoring_flow(
     p = saved.json()
     assert (p["status"], p["levels"], p["specialisations"]) == (
         "pending",
-        ["primary"],
+        ["p3"],
         ["Fractions", "Common Entrance"],
     )
     assert p["subjects"][0]["name"] == "Mathematics"

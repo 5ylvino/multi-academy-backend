@@ -46,7 +46,7 @@ TENANT_SCOPED_TABLES: tuple[str, ...] = (
     "academic_enrolments",
     "academic_promotions",
     "academic_sections",
-    "academic_section_levels",
+    "grade_levels",
     "academic_section_staff",
     "academic_section_roles",
     "academic_section_features",

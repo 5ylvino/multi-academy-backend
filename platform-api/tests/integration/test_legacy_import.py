@@ -275,8 +275,8 @@ async def test_a_school_comes_over_from_the_old_system(
         assert [m["status"] for m in marks] == ["present", "absent", "late"]
         mapped = await conn.fetchval("SELECT count(*) FROM legacy_id_map")
         assert mapped > 0
-        current = await conn.fetchval("SELECT code FROM academic_terms WHERE is_current")
-        assert current == "third"
+        current = await conn.fetchrow("SELECT number, name FROM academic_terms WHERE is_current")
+        assert (current["number"], current["name"]) == (3, "Third Term")
     finally:
         await conn.close()
 

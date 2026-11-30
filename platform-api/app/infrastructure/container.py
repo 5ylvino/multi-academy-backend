@@ -38,6 +38,7 @@ from app.infrastructure.security.secrets import CryptoSecretGenerator, HmacSecre
 from app.infrastructure.security.tokens import JwtTokenService, generate_private_key_pem
 from app.infrastructure.storage.local import LocalObjectStore
 from app.infrastructure.storage.s3 import S3ObjectStore
+from app.use_cases.academics.grade_levels import GradeLevels
 from app.use_cases.academics.promotion import Promotions
 from app.use_cases.academics.sections import Sections
 from app.use_cases.academics.structure import AcademicCalendar, ClassesAndSubjects, Enrolments
@@ -183,6 +184,7 @@ class UseCases:
     classes_and_subjects: ClassesAndSubjects
     enrolments: Enrolments
     sections: Sections
+    grade_levels: GradeLevels
     verify_mfa: VerifyMfaSignIn
     start_mfa_enrolment: StartMfaEnrolment
     confirm_mfa_enrolment: ConfirmMfaEnrolment
@@ -586,6 +588,7 @@ def build_container(
         classes_and_subjects=ClassesAndSubjects(uow_factory=uow),
         enrolments=Enrolments(uow_factory=uow, clock=clock),
         sections=Sections(uow_factory=uow, clock=clock),
+        grade_levels=GradeLevels(uow_factory=uow, clock=clock),
         verify_mfa=mfa_use_case(VerifyMfaSignIn),
         start_mfa_enrolment=mfa_use_case(StartMfaEnrolment),
         confirm_mfa_enrolment=mfa_use_case(ConfirmMfaEnrolment),

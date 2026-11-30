@@ -138,7 +138,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "results:read",
                 "roles:assign",
                 "safeguarding:report",
-                "school_levels:manage",
+                "grade_levels:manage",
                 "staff:create",
                 "staff:read",
                 "staff:update",

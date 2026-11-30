@@ -16,8 +16,8 @@ from uuid import UUID
 from app.domain.shared.entity import Entity
 from app.domain.shared.errors import Conflict, ValidationFailed
 from app.domain.shared.ids import new_id
+from app.domain.shared.levels import level_code
 
-LEVELS = frozenset({"nursery", "primary", "secondary"})
 _ACCESSION = re.compile(r"^[A-Z0-9][A-Z0-9/._-]{0,31}$")
 
 
@@ -65,7 +65,7 @@ class Book(Entity):
     publisher: str | None
     year: int | None
     category: str | None
-    school_level: str | None
+    grade_level: str | None
     shelf: str | None
     created_at: datetime
     updated_at: datetime
@@ -82,7 +82,7 @@ class Book(Entity):
         publisher: str | None,
         year: int | None,
         category: str | None,
-        school_level: str | None,
+        grade_level: str | None,
         shelf: str | None,
         now: datetime,
     ) -> Book:
@@ -95,7 +95,7 @@ class Book(Entity):
             publisher=None,
             year=None,
             category=None,
-            school_level=None,
+            grade_level=None,
             shelf=None,
             created_at=now,
             updated_at=now,
@@ -107,7 +107,7 @@ class Book(Entity):
             publisher=publisher,
             year=year,
             category=category,
-            school_level=school_level,
+            grade_level=grade_level,
             shelf=shelf,
             now=now,
         )
@@ -122,23 +122,21 @@ class Book(Entity):
         publisher: str | None,
         year: int | None,
         category: str | None,
-        school_level: str | None,
+        grade_level: str | None,
         shelf: str | None,
         now: datetime,
     ) -> None:
         if year is not None and not 1450 <= year <= now.year + 1:
             raise ValidationFailed("Give the year it was published.", details={"field": "year"})
-        if school_level is not None and school_level not in LEVELS:
-            raise ValidationFailed(
-                "Pick nursery, primary or secondary.", details={"field": "school_level"}
-            )
+        if grade_level is not None:
+            grade_level = level_code(grade_level)
         self.title = _text(title, 300, "title", required=True) or ""
         self.authors = _text(authors, 300, "authors")
         self.isbn = clean_isbn(isbn)
         self.publisher = _text(publisher, 200, "publisher")
         self.year = year
         self.category = _text(category, 60, "category")
-        self.school_level = school_level
+        self.grade_level = grade_level
         self.shelf = _text(shelf, 40, "shelf")
         self.updated_at = now
 

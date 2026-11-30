@@ -64,7 +64,7 @@ class Exam(Entity):
     title: str
     instructions: str | None
     subject_id: UUID
-    school_level: str
+    grade_level: str
     class_ids: frozenset[UUID]
     term_id: UUID | None
     kind: ExamKind
@@ -91,7 +91,7 @@ class Exam(Entity):
         title: str,
         instructions: str | None,
         subject_id: UUID,
-        school_level: str,
+        grade_level: str,
         class_ids: frozenset[UUID],
         term_id: UUID | None,
         kind: ExamKind,
@@ -111,7 +111,7 @@ class Exam(Entity):
             title="",
             instructions=None,
             subject_id=subject_id,
-            school_level=school_level,
+            grade_level=grade_level,
             class_ids=frozenset(),
             term_id=term_id,
             kind=kind,

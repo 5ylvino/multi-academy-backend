@@ -15,6 +15,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -54,7 +55,7 @@ class TermRow(Base):
     tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     session_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
-    code: Mapped[str] = mapped_column(String(16))
+    number: Mapped[int] = mapped_column(SmallInteger)
     name: Mapped[str] = mapped_column(String(64))
     starts_on: Mapped[date] = mapped_column(Date)
     ends_on: Mapped[date] = mapped_column(Date)
@@ -66,7 +67,15 @@ class TermRow(Base):
             ["academic_sessions.tenant_id", "academic_sessions.id"],
             ondelete="CASCADE",
         ),
-        Index("uq_academic_terms_session_code", "tenant_id", "session_id", "code", unique=True),
+        UniqueConstraint(
+            "tenant_id",
+            "session_id",
+            "number",
+            name="uq_academic_terms_session_number",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        CheckConstraint("number BETWEEN 1 AND 6", name="term_number_range"),
         Index(
             "uq_academic_terms_current",
             "tenant_id",
@@ -83,13 +92,19 @@ class SchoolClassRow(Base):
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     code: Mapped[str] = mapped_column(String(32))
-    school_level: Mapped[str] = mapped_column(String(16))
+    grade_level: Mapped[str] = mapped_column(String(16))
     class_teacher_id: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     capacity: Mapped[int | None] = mapped_column(Integer)
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["tenant_id", "grade_level"],
+            ["grade_levels.tenant_id", "grade_levels.code"],
+            ondelete="RESTRICT",
+            name="fk_academic_classes_grade_level_grade_levels",
+        ),
         Index("uq_academic_classes_code", "tenant_id", "code", unique=True),
     )
 
@@ -101,13 +116,19 @@ class SubjectRow(Base):
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     code: Mapped[str] = mapped_column(String(32))
-    school_level: Mapped[str] = mapped_column(String(16))
+    grade_level: Mapped[str] = mapped_column(String(16))
     description: Mapped[str] = mapped_column(Text, server_default=text("''"))
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
-        Index("uq_academic_subjects_code_level", "tenant_id", "school_level", "code", unique=True),
+        ForeignKeyConstraint(
+            ["tenant_id", "grade_level"],
+            ["grade_levels.tenant_id", "grade_levels.code"],
+            ondelete="RESTRICT",
+            name="fk_academic_subjects_grade_level_grade_levels",
+        ),
+        Index("uq_academic_subjects_code_level", "tenant_id", "grade_level", "code", unique=True),
     )
 
 
@@ -190,24 +211,42 @@ class SectionRow(Base):
     )
 
 
-class SectionLevelRow(Base):
-    """Which section holds each level. The key makes a level belong to one section only."""
+class GradeLevelRow(Base):
+    """One of the school's ordered levels (Nursery 1, Primary 4, JSS 2, ...), in one section."""
 
-    __tablename__ = "academic_section_levels"
+    __tablename__ = "grade_levels"
 
     tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
-    school_level: Mapped[str] = mapped_column(String(16), primary_key=True)
+    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    ordinal: Mapped[int] = mapped_column(SmallInteger)
+    stage: Mapped[str] = mapped_column(String(16))
     section_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(
             ["tenant_id", "section_id"],
             ["academic_sections.tenant_id", "academic_sections.id"],
-            ondelete="CASCADE",
-            name="fk_academic_section_levels_section",
+            ondelete="RESTRICT",
+            name="fk_grade_levels_section",
         ),
-        CheckConstraint("school_level IN ('nursery', 'primary', 'secondary')", name="level_known"),
-        Index("ix_academic_section_levels_section", "tenant_id", "section_id"),
+        UniqueConstraint(
+            "tenant_id",
+            "ordinal",
+            name="uq_grade_levels_ordinal",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        CheckConstraint(
+            "stage IN ('early_childhood', 'primary', 'lower_secondary', 'upper_secondary')",
+            name="stage_known",
+        ),
+        CheckConstraint("ordinal BETWEEN 1 AND 99", name="ordinal_range"),
+        CheckConstraint("code ~ '^[a-z0-9][a-z0-9_-]{0,15}$'", name="code_format"),
+        Index("ix_grade_levels_section", "tenant_id", "section_id"),
     )
 
 

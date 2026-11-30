@@ -52,7 +52,7 @@ class ReviewRequest(ApiModel):
 class SubjectModel(ApiModel):
     id: UUID
     name: str
-    school_level: str
+    grade_level: str
 
 
 class ProfileModel(ApiModel):

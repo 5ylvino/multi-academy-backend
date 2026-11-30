@@ -82,7 +82,7 @@ class ExamView:
     title: str
     instructions: str | None
     subject_id: UUID
-    school_level: str
+    grade_level: str
     class_ids: list[UUID]
     term_id: UUID | None
     kind: str
@@ -110,7 +110,7 @@ class ExamView:
             title=e.title,
             instructions=e.instructions,
             subject_id=e.subject_id,
-            school_level=e.school_level,
+            grade_level=e.grade_level,
             class_ids=sorted(e.class_ids),
             term_id=e.term_id,
             kind=e.kind.value,
@@ -231,7 +231,7 @@ class CbtExams:
         actor.require(MANAGE)
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
             subject = await subject_of(uow, subject_id)
-            level = subject.school_level.value
+            level = subject.grade_level
             await self._check_classes(uow, actor, subject.id, level, data.class_ids)
             term = await uow.academics.current_term()
             exam = Exam.draft(
@@ -239,7 +239,7 @@ class CbtExams:
                 title=data.title,
                 instructions=data.instructions,
                 subject_id=subject.id,
-                school_level=level,
+                grade_level=level,
                 class_ids=data.class_ids,
                 term_id=term.id if term else None,
                 kind=data.kind,
@@ -272,9 +272,7 @@ class CbtExams:
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
             exam = await self._exam(uow, exam_id, for_update=True)
             await may_edit(uow, actor, exam)
-            await self._check_classes(
-                uow, actor, exam.subject_id, exam.school_level, data.class_ids
-            )
+            await self._check_classes(uow, actor, exam.subject_id, exam.grade_level, data.class_ids)
             if data.kind is not exam.kind:
                 raise ValidationFailed("The kind of exam can't change.", details={"field": "kind"})
             exam.revise(
@@ -396,7 +394,7 @@ class CbtExams:
                 raise PermissionDenied(
                     "A school leader opens tests and exams.", code="leader_publishes"
                 )
-            await require_feature(uow, exam.school_level, SectionFeature.CBT)
+            await require_feature(uow, exam.grade_level, SectionFeature.CBT)
             items = await uow.cbt.items(exam.id)
             bank = await uow.cbt.questions({i.question_id for i in items})
             frozen = []
@@ -616,7 +614,7 @@ class CbtExams:
             cls: SchoolClass | None = await uow.academics.get_class(class_id)
             if cls is None:
                 raise NotFound("Class not found.", details={"class_id": str(class_id)})
-            if cls.school_level.value != level or subject_id not in cls.subject_ids:
+            if cls.grade_level != level or subject_id not in cls.subject_ids:
                 raise ValidationFailed(
                     f"{cls.name} doesn't take this subject.",
                     code="class_without_subject",
