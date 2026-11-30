@@ -35,6 +35,7 @@ from app.infrastructure.persistence.repositories.identity import (
     SqlUserRepository,
 )
 from app.infrastructure.persistence.repositories.inventory import SqlInventoryRepository
+from app.infrastructure.persistence.repositories.library import SqlLibraryRepository
 from app.infrastructure.persistence.repositories.online_payments import (
     SqlOnlinePaymentRepository,
 )
@@ -125,6 +126,7 @@ class SqlAlchemyUnitOfWork:
         self.documents = SqlDocumentRepository(s, self._scope)
         self.cbt = SqlCbtRepository(s, self._scope)
         self.planning = SqlPlanningRepository(s, self._scope)
+        self.library = SqlLibraryRepository(s, self._scope)
         return self
 
     async def __aexit__(

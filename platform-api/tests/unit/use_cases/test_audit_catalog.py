@@ -45,8 +45,8 @@ def test_labels_are_sentences_without_codes() -> None:
 
 
 def test_unknown_actions_still_read_sensibly() -> None:
-    info = describe("library.book_lent")
-    assert info.label == "Library: book lent"
+    info = describe("tutoring.session_booked")
+    assert info.label == "Tutoring: session booked"
 
 
 def test_changes_lists_only_changed_fields() -> None:

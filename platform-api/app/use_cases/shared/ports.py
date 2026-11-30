@@ -29,6 +29,7 @@ from app.domain.identity.repositories import (
 )
 from app.domain.identity.roles import Realm
 from app.domain.inventory.repositories import InventoryRepository
+from app.domain.library.repositories import LibraryRepository
 from app.domain.operations.repositories import (
     ClinicRepository,
     GateRepository,
@@ -346,6 +347,9 @@ class UnitOfWork(Protocol):
 
     @property
     def planning(self) -> PlanningRepository: ...
+
+    @property
+    def library(self) -> LibraryRepository: ...
 
     @property
     def sections(self) -> SectionRepository: ...

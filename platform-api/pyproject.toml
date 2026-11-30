@@ -138,6 +138,7 @@ modules = [
   "app.domain.finance",
   "app.domain.subscriptions",
   "app.domain.inventory",
+  "app.domain.library",
   "app.domain.payroll",
   "app.domain.communication",
   "app.domain.safeguarding",

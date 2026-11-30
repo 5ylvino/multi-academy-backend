@@ -93,6 +93,7 @@ from app.use_cases.identity.sign_in import SignIn
 from app.use_cases.identity.sign_out import SignOut
 from app.use_cases.identity.user_lifecycle import SchoolUserLifecycle
 from app.use_cases.inventory.stock import Inventory
+from app.use_cases.library.service import Library
 from app.use_cases.operations.clinic import Clinic
 from app.use_cases.operations.gate import Gate
 from app.use_cases.operations.hostel import Hostels
@@ -193,6 +194,7 @@ class UseCases:
     school_calendar: SchoolCalendar
     lesson_notes: LessonNotes
     promotions: Promotions
+    library: Library
     letterheads: Letterheads
     find_platform_user_id: FindPlatformUserId
     student_registers: StudentRegisters
@@ -568,6 +570,7 @@ def build_container(
         school_calendar=SchoolCalendar(uow_factory=uow, clock=clock),
         lesson_notes=LessonNotes(uow_factory=uow, clock=clock),
         promotions=Promotions(uow_factory=uow, clock=clock),
+        library=Library(uow_factory=uow, clock=clock, school_time=school_time),
         find_platform_user_id=FindPlatformUserId(uow_factory=uow),
         student_registers=StudentRegisters(uow_factory=uow, clock=clock, school_time=school_time),
         staff_attendance=StaffAttendance(

@@ -637,3 +637,20 @@ Times are 24-hour `HH:MM` in the school's time zone; days run 1 (Monday) to 7.
 | GET | `/api/v1/promotions/classes/{id}?session_id&pass_mark` | `students:update`: each student's session average, a suggestion and any decision |
 | POST | `/api/v1/promotions/classes/{id}` | Promote, repeat, graduate or leave, up to 300 at once. Promoting and repeating enrol the student in the next session (capacity checked); sending a student again replaces their decision |
 
+## Library
+
+| Method | Path | Who and what |
+|---|---|---|
+| GET, PUT | `/api/v1/library/rules` | Loan period (days) and how many books a student or staff member may hold |
+| POST, GET | `/api/v1/library/books` | `library:manage` adds a title with copies (automatic `LIB-000001` codes or your own barcodes); everyone with `library:read` searches by title, author, ISBN or code |
+| GET, PUT | `/api/v1/library/books/{id}` | Details with each copy's status (borrower names for the library only); change details |
+| POST | `/api/v1/library/books/{id}/copies`, `/retire` | Add copies; take a title out of the catalogue |
+| POST | `/api/v1/library/copies/{id}/withdraw` | Withdraw a copy with a reason (never deleted) |
+| POST | `/api/v1/library/loans` | Lend a copy by its code. Refused while the borrower has an overdue book or holds the most allowed |
+| POST | `/api/v1/library/returns` | Take a copy back by its code |
+| GET | `/api/v1/library/loans?borrower_id&status&overdue` | The library's loan list |
+| GET | `/api/v1/library/my-loans` | Your loans; parents pass `student_id` |
+| POST | `/api/v1/library/loans/{id}/renew`, `/lost` | Renew (the borrower or the library, twice, while not overdue); record as lost |
+
+The worker reminds the borrower, and a student's parents, once a week while a book is overdue.
+

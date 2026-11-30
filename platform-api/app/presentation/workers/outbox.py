@@ -64,6 +64,12 @@ async def run() -> None:
                         _log.info("documents.purged", files=files)
                 except Exception:
                     _log.exception("documents.purge_failed")
+                try:
+                    reminded = await container.use_cases.library.remind_overdue()
+                    if reminded:
+                        _log.info("library.overdue_reminded", loans=reminded)
+                except Exception:
+                    _log.exception("library.reminders_failed")
             if loop.time() - last_reconcile > RECONCILE_EVERY_SECONDS:
                 last_reconcile = loop.time()
                 try:
