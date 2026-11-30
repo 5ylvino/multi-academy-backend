@@ -757,7 +757,9 @@ The worker reminds the borrower, and a student's parents, once a week while a bo
 
 Needs the `ai.tutor` platform flag (off by default; the owner turns it on per plan or school) and
 the "AI tutor" feature on the learner's section (on for primary and secondary sections). Students
-use it for themselves; parents for their own child, if the school allows it.
+use it for themselves; parents for their own child, if the school allows it. A learner under 18
+(or with no date of birth on file) needs a guardian's consent first (`guardian_consent_required`,
+403); see "Privacy, consent and retention".
 
 | Method | Path | Who and what |
 |---|---|---|
@@ -784,6 +786,24 @@ use it for themselves; parents for their own child, if the school allows it.
   shared by every school for 30 days per grade, subject and topic. With no results, the learner
   gets search phrases instead.
 - Practice answers are marked by the server, not the model. Turns are append-only.
+
+## Privacy, consent and retention
+
+The Nigeria Data Protection Act 2023 applies. Running the school rests on the school's own lawful
+basis; optional processing of a child's data needs a parent's or guardian's consent.
+
+| Method | Path | Who and what |
+|---|---|---|
+| GET | `/api/v1/privacy/students/{id}/consents` | Which purposes need consent (`ai_tutor`), which have it, and the full history. The student, their guardians, staff who can see the student's record |
+| POST | `/api/v1/privacy/students/{id}/consents` | A guardian agrees in the app; staff with `student_records:update` or `users:update` record a signed paper form (`note` says where it is kept). One active consent per purpose (`consent_exists`) |
+| POST | `/api/v1/privacy/students/{id}/consents/{purpose}/withdraw` | Guardian or staff. `erase: true` also deletes the child's AI tutor conversations (mastery summaries stay) |
+| GET, PATCH | `/api/v1/privacy/retention` | `organization_settings:configure`: days to keep AI tutor conversations (30 to 2555, default 365) and read notifications (30 to 730, default 180) |
+
+- Consents are records, never flags: who gave it, how, when, and who withdrew it. Withdrawn ones
+  stay as history; the app role can't delete them. Adults (18 or over by date of birth) decide for
+  themselves.
+- The worker deletes records past each school's retention every hour, in batches, across schools.
+  Results, attendance, fees, safeguarding, clinic and the audit trail are not on the list.
 
 ## Teacher tutoring
 
@@ -823,12 +843,16 @@ Needs the `tutoring.teachers` platform flag (off by default). Fees are recorded 
 |---|---|---|
 | GET | `/api/v1/people/{user_id}` | The record: admission number, gender, date of birth, phone, address. Yourself, your child, or people you manage (`users:read`, or `students:read` for students, within your section) |
 | PATCH | `/api/v1/people/{user_id}` | Change only the fields sent (`null` clears one). `users:update`, or `students:update` for students; people change their own phone and address. Phones become international (`0803...` to `+234803...`). Only students have admission numbers and only students' email can be changed here |
-| POST | `/api/v1/people/students` | `users:create`: add a student with or without an email. Admission number typed, or issued as `<year>/<number>`. Returns a one-time password to hand over (never shown again) |
+| POST | `/api/v1/people/students` | `users:create`: add a student with or without an email. Admission number typed, or issued in the school's pattern. Returns a one-time password to hand over (never shown again) |
 | POST | `/api/v1/people/students/{id}/password-reset` | `users:update`: a new one-time password for a student; their sessions end at once |
+| GET, PATCH | `/api/v1/people/admission-settings` | `organization_settings:configure`: the pattern for issued numbers (prefix up to 8 letters or digits, year `full`, `short` or `none`, separator `/`, `-` or none, 3 to 6 digits, restart yearly or run on) and `next_sequence` to continue from a number already in use. Shows the next number |
 
 - Students without an email sign in with their admission number (any case). Everyone else needs
   an email, enforced in the database; a student must get an email before taking a staff or parent
   role. `GET /users?q=` also finds people by exact admission number.
+- Issued numbers use the start year of the current session (January admissions for 2026/2027
+  get 2026). Numbers typed by hand that match the pattern are skipped, never reissued, and numbers
+  already given never change when the pattern does.
 - Passwords from the old system (scrypt, written by its Node service) still work, and are replaced
   with Argon2id at the first sign-in.
 

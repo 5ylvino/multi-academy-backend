@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from app.domain.identity.admission import AdmissionPattern
 from app.domain.identity.guardians import GuardianLink
 from app.domain.identity.invite import UserInvite
 from app.domain.identity.mfa import TotpFactor
@@ -87,8 +88,21 @@ class ProfileRepository(Protocol):
     async def user_by_admission_no(self, admission_no: str) -> UUID | None: ...
 
     async def next_admission_number(self, year: int) -> int:
-        """Reserve the next number for this year (safe under concurrency)."""
+        """Reserve the next number of a sequence (safe under concurrency). ``year`` is the
+        pattern's counter key: the year, or 0 for a sequence that never restarts."""
         ...
+
+    async def last_admission_number(self, key: int) -> int:
+        """The last number issued from a sequence; 0 if none yet."""
+        ...
+
+    async def set_admission_counter(self, key: int, last_number: int) -> None:
+        """Make the next number issued ``last_number + 1``."""
+        ...
+
+    async def admission_pattern(self) -> AdmissionPattern: ...
+
+    async def save_admission_pattern(self, pattern: AdmissionPattern) -> None: ...
 
 
 class InviteRepository(Protocol):

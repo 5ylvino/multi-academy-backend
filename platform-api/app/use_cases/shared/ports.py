@@ -43,6 +43,7 @@ from app.domain.payroll.repositories import PayrollRepository
 from app.domain.planning.repositories import PlanningRepository
 from app.domain.platform.repositories import FeatureFlagRepository, PlanRepository
 from app.domain.portal.repositories import PortalRepository
+from app.domain.privacy.repositories import PrivacyRepository
 from app.domain.safeguarding.repositories import SafeguardingRepository
 from app.domain.shared.entity import AggregateRoot
 from app.domain.shared.events import DomainEvent
@@ -364,6 +365,9 @@ class UnitOfWork(Protocol):
 
     @property
     def tutoring(self) -> TutoringRepository: ...
+
+    @property
+    def privacy(self) -> PrivacyRepository: ...
 
     @property
     def legacy_ids(self) -> LegacyIdRepository: ...

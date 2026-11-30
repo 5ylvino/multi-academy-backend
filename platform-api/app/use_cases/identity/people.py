@@ -6,7 +6,7 @@
   may change their own phone and address.
 - ``users:create`` adds a student directly, with or without an email address. The school gets a
   one-time password to hand to the student; the admission number is typed or issued
-  (``<year>/<number>``). Students sign in with their admission number or email.
+  (in the school's admission-number pattern). Students sign in with their admission number or email.
 - ``users:update`` resets a student's password the same way (staff and parents reset theirs by
   email). Their other sessions end at once.
 """
@@ -22,7 +22,6 @@ from app.domain.identity.profile import (
     PersonProfile,
     check_birthday,
     clean_admission_no,
-    issued_admission_no,
     normalise_phone,
 )
 from app.domain.identity.roles import Realm, SchoolRole
@@ -30,6 +29,7 @@ from app.domain.identity.user import UserAccount, UserStatus
 from app.domain.shared.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from app.domain.shared.value_objects import EmailAddress
 from app.use_cases.academics.sections import ensure_student_in_scope
+from app.use_cases.identity.admission import issue_admission_no
 from app.use_cases.identity.guardians import is_guardian_or_self
 from app.use_cases.identity.revocations import SessionRevocations
 from app.use_cases.shared import audit
@@ -269,12 +269,7 @@ class PeopleRecords:
                     "Someone at this school already uses this email.", details={"field": "email"}
                 )
             if number is None:
-                year = now.year
-                number = issued_admission_no(year, await uow.profiles.next_admission_number(year))
-                while await uow.profiles.user_by_admission_no(number) is not None:
-                    number = issued_admission_no(
-                        year, await uow.profiles.next_admission_number(year)
-                    )
+                number = await issue_admission_no(uow, now.date())
             if not full_name.strip():
                 raise ValidationFailed("Enter the student's name.", details={"field": "full_name"})
             user = UserAccount.create(

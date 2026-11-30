@@ -53,6 +53,7 @@ from app.use_cases.tutoring.learners import (
     learner_context,
     learner_for,
     may_view,
+    require_consent,
 )
 from app.use_cases.tutoring.videos import GuideView, VideoGuides, guide_view
 
@@ -358,9 +359,9 @@ class AiTutor:
         day = await self._today(tenant)
         async with self._uow_factory(Scope.tenant(tenant)) as uow:
             settings = await uow.tutoring.settings()
-            learner = await learner_context(
-                uow, await learner_for(uow, actor, learner_id, settings)
-            )
+            learner_ref = await learner_for(uow, actor, learner_id, settings)
+            await require_consent(uow, learner_ref, day)
+            learner = await learner_context(uow, learner_ref)
             subject = learner.subjects.get(subject_id)
             if subject is None:
                 raise ValidationFailed(
@@ -427,6 +428,7 @@ class AiTutor:
             session, settings = await self._session_for_learner(
                 uow, actor, session_id, for_update=True
             )
+            await require_consent(uow, session.learner_id, day)
             check_allowance(settings, await uow.tutoring.usage(session.learner_id, day))
             session.claim(now)
             await uow.tutoring.save_session(session)
@@ -456,6 +458,7 @@ class AiTutor:
             session, settings = await self._session_for_learner(
                 uow, actor, session_id, for_update=True
             )
+            await require_consent(uow, session.learner_id, day)
             check_allowance(settings, await uow.tutoring.usage(session.learner_id, day))
             session.claim(now, turns=1)
             await uow.tutoring.save_session(session)

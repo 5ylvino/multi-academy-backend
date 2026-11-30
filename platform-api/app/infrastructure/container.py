@@ -70,6 +70,7 @@ from app.use_cases.finance.proofs import PaymentProofs
 from app.use_cases.finance.spending import Spending
 from app.use_cases.finance.statements import Statements
 from app.use_cases.identity.account import AccountSecurity, PasswordResets
+from app.use_cases.identity.admission import AdmissionNumbers
 from app.use_cases.identity.create_platform_user import CreatePlatformUser
 from app.use_cases.identity.get_current_user import GetCurrentUser
 from app.use_cases.identity.guardians import Guardians
@@ -126,6 +127,8 @@ from app.use_cases.platform.feature_flags import (
 )
 from app.use_cases.platform.plans import ListPlans, UpsertPlan
 from app.use_cases.portal.dashboards import Dashboards
+from app.use_cases.privacy.consents import PrivacyConsents
+from app.use_cases.privacy.retention import Retention
 from app.use_cases.safeguarding.alerts import SendUrgentConcernAlert
 from app.use_cases.safeguarding.cases import Safeguarding
 from app.use_cases.shared.ports import (
@@ -191,6 +194,9 @@ class UseCases:
     subject_choices: SubjectChoices
     conduct: Conduct
     fee_plans: FeePlans
+    admission_numbers: AdmissionNumbers
+    privacy_consents: PrivacyConsents
+    retention: Retention
     verify_mfa: VerifyMfaSignIn
     start_mfa_enrolment: StartMfaEnrolment
     confirm_mfa_enrolment: ConfirmMfaEnrolment
@@ -598,6 +604,9 @@ def build_container(
         subject_choices=SubjectChoices(uow_factory=uow, clock=clock),
         conduct=Conduct(uow_factory=uow, clock=clock),
         fee_plans=FeePlans(uow_factory=uow, clock=clock),
+        admission_numbers=AdmissionNumbers(uow_factory=uow, clock=clock),
+        privacy_consents=PrivacyConsents(uow_factory=uow, clock=clock),
+        retention=Retention(uow_factory=uow, clock=clock),
         verify_mfa=mfa_use_case(VerifyMfaSignIn),
         start_mfa_enrolment=mfa_use_case(StartMfaEnrolment),
         confirm_mfa_enrolment=mfa_use_case(ConfirmMfaEnrolment),

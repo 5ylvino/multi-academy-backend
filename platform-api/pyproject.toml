@@ -143,6 +143,7 @@ modules = [
   "app.domain.payroll",
   "app.domain.communication",
   "app.domain.consent",
+  "app.domain.privacy",
   "app.domain.tutoring",
   "app.domain.insights",
   "app.domain.safeguarding",

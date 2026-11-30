@@ -4,7 +4,7 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 30 Nov 2026 (domain redesign, steps R1 to R5 done). Next: R6 to R8 of
+Last updated: 30 Nov 2026 (domain redesign, steps R1 to R6 done). Next: R7 and R8 of
 `platform-api/docs/domain-redesign.md`, then the owner console frontend; hosting is the owner's decision.
 
 ---
@@ -114,8 +114,9 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | R3 (domain redesign) | Results settings per school (cumulative grading, class and subject positions printed or not, promotion pass mark used when the sheet gives none); affective and psychomotor traits (national defaults, editable, retired not deleted, domain fixed) rated 1-5 by the class teacher each term, frozen on the card at release and printed; academic record per student (released cards plus historical results from a previous school or earlier system, entered by leaders, voided with a reason, families see current ones) |
 | R4 (domain redesign) | Morning and afternoon registers (school setting: one or two a day; one mark per student per session; totals count sessions as report cards do); same-day absence notices to guardians; the class teacher told once when a student reaches the school's run of absences (excused breaks the run); low-attendance percentage flags summaries; register settings audited |
 | R5 (domain redesign) | Instalment plans (2 to 6 parts adding to 100%, due a set number of days after the term starts; a billing run can apply one; parts settle in order and show what is due now); family discounts (second child, third and later children, staff children; a family is students sharing a guardian, the most senior child pays in full, a child gets the better of family and staff discount, scholarships still apply); balance brought forward as its own invoice kind (`balance_forward`, account `balances_forward`, credit method `credit_forward`) replacing the old "opening" names; all settings audited. Late fees are not built yet |
+| R6 (domain redesign) | Admission-number pattern per school (prefix, full/short/no year, separator, 3-6 digits, yearly or running sequence, continue from a number in use; year is the session's start year; hand-typed matches skipped); guardian consent records for optional processing of a child's data (NDPA 2023: AI tutor blocked with `guardian_consent_required` until a guardian agrees in the app or the school records a paper form; adults decide for themselves; withdrawal kept as history and can erase tutor conversations); retention settings (tutor conversations, read notifications) purged hourly by the worker; all audited |
 
-**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0037`:
+**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0038`:
 
 1. `0001` foundation, identity, tenancy, platform
 2. `0002` school users, invites, academics
@@ -182,8 +183,10 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
     settings (RLS)
 37. `0037` invoice instalments (JSONB), instalment plans and discount rules (RLS); the old
     "opening" invoice kind, payment method, journal account and legacy id kind renamed in place
+38. `0038` admission settings, guardian consents and retention settings (RLS); the app role may
+    delete tutor sessions and notifications (retention and erasure)
 
-**Quality at last run:** 806 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 835 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -233,7 +236,8 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
    - R4 **done**: morning and afternoon registers, absence alerts, low-attendance threshold.
    - R5 **done**: instalment plans, family and staff-child discounts, balance brought forward.
      Late fees are deferred (needs a decision on flat versus percentage and grace days).
-   - R6 next, then R7 and R8: admission-number pattern and NDPA consent,
+   - R6 **done**: admission-number pattern, guardian consent for the AI tutor (NDPA), retention.
+   - R7 next, then R8:
      external exams (WAEC/NECO/JAMB/BECE), importer (old cards become historical records) and
      end-to-end pass.
 7. Frontends: owner console, then school app.

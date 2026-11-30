@@ -10,7 +10,6 @@ from app.domain.identity.profile import (
     PersonProfile,
     check_birthday,
     clean_admission_no,
-    issued_admission_no,
     normalise_phone,
 )
 from app.domain.identity.roles import Realm
@@ -46,7 +45,7 @@ def test_bad_phone_numbers(bad: str) -> None:
 def test_admission_numbers() -> None:
     assert clean_admission_no(" ss/2019/07 ") == "SS/2019/07"
     assert clean_admission_no("") is None
-    assert issued_admission_no(2026, 42) == "2026/0042"
+
     for bad in ["/12", "A" * 21, "12 34", "A#1"]:
         with pytest.raises(ValidationFailed):
             clean_admission_no(bad)

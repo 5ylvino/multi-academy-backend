@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.identity.admission import AdmissionPattern, YearStyle
 from app.domain.identity.guardians import GuardianLink, Relationship
 from app.domain.identity.invite import UserInvite
 from app.domain.identity.mfa import TotpFactor
@@ -29,6 +30,7 @@ from app.infrastructure.persistence.models.academics import (
 )
 from app.infrastructure.persistence.models.identity import (
     AdmissionCounterRow,
+    AdmissionSettingsRow,
     AuthSessionRow,
     GuardianLinkRow,
     PlatformMfaFactorRow,
@@ -740,6 +742,50 @@ class SqlProfileRepository:
             select(SchoolUserProfileRow.user_id).where(
                 SchoolUserProfileRow.tenant_id == self._tid,
                 SchoolUserProfileRow.admission_no == admission_no.strip().upper(),
+            )
+        )
+
+    async def admission_pattern(self) -> AdmissionPattern:
+        row = await self._s.get(AdmissionSettingsRow, self._tid)
+        if row is None:
+            return AdmissionPattern()
+        return AdmissionPattern(
+            prefix=row.prefix,
+            year=YearStyle(row.year_style),
+            separator=row.separator,
+            digits=row.digits,
+            restart_yearly=row.restart_yearly,
+        )
+
+    async def save_admission_pattern(self, pattern: AdmissionPattern) -> None:
+        values = {
+            "prefix": pattern.prefix,
+            "year_style": pattern.year.value,
+            "separator": pattern.separator,
+            "digits": pattern.digits,
+            "restart_yearly": pattern.restart_yearly,
+        }
+        stmt = pg_insert(AdmissionSettingsRow).values(tenant_id=self._tid, **values)
+        await self._s.execute(stmt.on_conflict_do_update(index_elements=["tenant_id"], set_=values))
+
+    async def last_admission_number(self, key: int) -> int:
+        row = await self._s.get(AdmissionCounterRow, (self._tid, key))
+        return row.last_number if row is not None else 0
+
+    async def set_admission_counter(self, key: int, last_number: int) -> None:
+        if last_number < 1:
+            await self._s.execute(
+                sa_delete(AdmissionCounterRow).where(
+                    AdmissionCounterRow.tenant_id == self._tid, AdmissionCounterRow.year == key
+                )
+            )
+            return
+        stmt = pg_insert(AdmissionCounterRow).values(
+            tenant_id=self._tid, year=key, last_number=last_number
+        )
+        await self._s.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["tenant_id", "year"], set_={"last_number": last_number}
             )
         )
 

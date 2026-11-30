@@ -41,10 +41,23 @@ async def _turn_on(owner_dsn: str) -> None:
 
 
 async def _school(
-    client: httpx.AsyncClient, container: Container, mailbox: Mailbox, slug: str
+    client: httpx.AsyncClient,
+    container: Container,
+    mailbox: Mailbox,
+    slug: str,
+    *,
+    consent: bool = True,
 ) -> dict[str, Any]:
+    """With ``consent``, Ada's parent has agreed to the tutor (NDPA: she is a child)."""
     sc = await _gradebook_school(client, container, mailbox, slug)
     sc["parent"] = await _parent(client, container, mailbox, sc, slug)
+    if consent:
+        given = await client.post(
+            f"/api/v1/privacy/students/{sc['s1']['user_id']}/consents",
+            headers=bearer(sc["parent"]),
+            json={"purpose": "ai_tutor"},
+        )
+        assert given.status_code == 201, given.text
     return sc
 
 
@@ -56,7 +69,7 @@ async def test_tutor_session_round_trip(
     tutor_model: FakeTutorModel,
     video_search: FakeVideoSearch,
 ) -> None:
-    sc = await _school(client, container, mailbox, "tutor")
+    sc = await _school(client, container, mailbox, "tutor", consent=False)
     ada, teacher, maths = sc["s1"], sc["teacher"], sc["subjects"]["MTH"]
     body = {"subject_id": maths, "topic": "  Adding   fractions ", "mode": "explain"}
 
@@ -68,6 +81,17 @@ async def test_tutor_session_round_trip(
     # Only students (and parents) learn, and only in their class's subjects.
     staff = await client.post(f"{T}/sessions", headers=bearer(teacher), json=body)
     assert staff.status_code == 403
+    # Ada is a child: nothing goes to the model until her parent agrees.
+    no_consent = await client.post(f"{T}/sessions", headers=bearer(ada), json=body)
+    assert no_consent.status_code == 403
+    assert no_consent.json()["code"] == "guardian_consent_required"
+    assert tutor_model.calls == []
+    agreed = await client.post(
+        f"/api/v1/privacy/students/{ada['user_id']}/consents",
+        headers=bearer(sc["parent"]),
+        json={"purpose": "ai_tutor"},
+    )
+    assert agreed.status_code == 201, agreed.text
     other = await client.post(
         f"{T}/sessions", headers=bearer(ada), json={**body, "subject_id": sc["director"]["user_id"]}
     )
@@ -237,6 +261,18 @@ async def test_tutor_session_round_trip(
         f"{T}/sessions", headers=bearer(parent), json={**body, "learner_id": ada["user_id"]}
     )
     assert no_parents.status_code == 403
+
+    # Withdrawing consent can erase the conversations; the tutor then waits for consent again.
+    erased = await client.post(
+        f"/api/v1/privacy/students/{ada['user_id']}/consents/ai_tutor/withdraw",
+        headers=bearer(parent),
+        json={"erase": True},
+    )
+    assert erased.status_code == 200, erased.text
+    assert erased.json()["erased_sessions"] == 2
+    assert (await client.get(f"{T}/sessions", headers=bearer(ada))).json()["items"] == []
+    blocked = await client.post(f"{T}/sessions", headers=bearer(ada), json=body)
+    assert blocked.json()["code"] == "guardian_consent_required"
 
 
 async def test_tutor_failures_and_busy_sessions(

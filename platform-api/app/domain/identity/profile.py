@@ -1,8 +1,8 @@
 """A person's school record beyond their account: admission number, gender, birthday, phone.
 
 - Admission numbers are unique in a school, compared without case, and are how students without
-  an email address sign in. A school may type its own or let the system issue the next one
-  (``<year>/<number>``, for example ``2026/0042``).
+  an email address sign in. A school may type its own or let the system issue the next one in
+  the school's pattern (see ``admission``; ``2026/0042`` by default).
 - Phone numbers are kept in international form; Nigerian local numbers (``0803...``) become
   ``+234803...``.
 """
@@ -40,10 +40,6 @@ def clean_admission_no(value: str | None) -> str | None:
             details={"field": "admission_no"},
         )
     return text
-
-
-def issued_admission_no(year: int, number: int) -> str:
-    return f"{year}/{number:04d}"
 
 
 def normalise_phone(value: str | None, *, default_country: str = "234") -> str | None:

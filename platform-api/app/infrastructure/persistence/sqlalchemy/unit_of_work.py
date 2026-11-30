@@ -53,6 +53,7 @@ from app.infrastructure.persistence.repositories.platform import (
     SqlPlanRepository,
 )
 from app.infrastructure.persistence.repositories.portal import SqlPortalRepository
+from app.infrastructure.persistence.repositories.privacy import SqlPrivacyRepository
 from app.infrastructure.persistence.repositories.safeguarding import SqlSafeguardingRepository
 from app.infrastructure.persistence.repositories.scope_state import ScopeState
 from app.infrastructure.persistence.repositories.sections import SqlSectionRepository
@@ -139,6 +140,7 @@ class SqlAlchemyUnitOfWork:
         self.legacy_ids = SqlLegacyIdRepository(s, self._scope)
         self.video_guides = SqlVideoGuideRepository(s)
         self.consent = SqlConsentRepository(s, self._scope)
+        self.privacy = SqlPrivacyRepository(s, self._scope)
         return self
 
     async def __aexit__(

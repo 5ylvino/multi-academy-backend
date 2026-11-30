@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import httpx
@@ -28,7 +28,7 @@ async def test_students_without_email_and_records(
 ) -> None:
     sc = await _school(client, container, mailbox, "people")
     d, teacher, ada = sc["director"], sc["teacher"], sc["s1"]
-    year = datetime.now(UTC).year
+    year = (datetime.now(UTC).date() - timedelta(days=90)).year  # the session's start year
 
     # A student with no email: the school gets an issued number and a one-time password.
     added = await client.post(

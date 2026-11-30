@@ -3,19 +3,25 @@
 The tutor is for students, and for parents helping their own child (if the school allows it).
 Staff never start sessions; with ``tutor:progress`` they can see the progress of students they
 reach (their section, or the classes they teach).
+
+A learner under 18 (or of unknown age) needs a guardian's consent before the tutor sees their
+messages (NDPA 2023, section 31); see ``use_cases.privacy.consents``.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from uuid import UUID
 
 from app.domain.academics.sections import SectionFeature
 from app.domain.identity.roles import SchoolRole
+from app.domain.privacy.consent import ConsentPurpose
 from app.domain.shared.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from app.domain.tutoring.limits import TutorSettings
 from app.domain.tutoring.topics import grade_of
 from app.use_cases.academics.sections import ensure_student_in_scope, require_feature
+from app.use_cases.privacy.consents import consent_needed
 from app.use_cases.shared.ports import UnitOfWork
 from app.use_cases.shared.principal import Principal
 
@@ -57,6 +63,14 @@ async def learner_for(
             raise PermissionDenied("You can only use the tutor for your own children.")
         return learner_id
     raise PermissionDenied("The tutor is for students and their parents.")
+
+
+async def require_consent(uow: UnitOfWork, learner_id: UUID, today: date) -> None:
+    if await consent_needed(uow, learner_id, ConsentPurpose.AI_TUTOR, today):
+        raise PermissionDenied(
+            "A parent or guardian needs to agree before the AI tutor can be used.",
+            code="guardian_consent_required",
+        )
 
 
 async def may_view(uow: UnitOfWork, actor: Principal, learner_id: UUID) -> bool:

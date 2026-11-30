@@ -1,9 +1,9 @@
 """Outbox worker: ``python -m app.presentation.workers.outbox``.
 
 Also reconciles pending online payments and sweeps tutoring bookings (expiring unanswered
-requests, reminding a day ahead) every five minutes, deletes expired PDF files hourly,
-submits timed-out exam attempts every minute, and runs platform billing every fifteen minutes
-(every step of it is safe to run on several replicas at once).
+requests, reminding a day ahead) every five minutes, hourly deletes expired PDF files and records
+past each school's retention, submits timed-out exam attempts every minute, and runs platform
+billing every fifteen minutes (every step of it is safe to run on several replicas at once).
 
 Run as many replicas as needed; each claims different rows. Stops cleanly on SIGTERM.
 """
@@ -71,6 +71,12 @@ async def run() -> None:
                         _log.info("library.overdue_reminded", loans=reminded)
                 except Exception:
                     _log.exception("library.reminders_failed")
+                try:
+                    sessions, notices = await container.use_cases.retention.purge()
+                    if sessions or notices:
+                        _log.info("retention.purged", sessions=sessions, notifications=notices)
+                except Exception:
+                    _log.exception("retention.purge_failed")
             if loop.time() - last_reconcile > RECONCILE_EVERY_SECONDS:
                 last_reconcile = loop.time()
                 try:

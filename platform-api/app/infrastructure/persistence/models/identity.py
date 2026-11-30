@@ -93,8 +93,31 @@ class SchoolUserProfileRow(Base):
     )
 
 
+class AdmissionSettingsRow(Base):
+    """How a school's issued admission numbers look. No row: ``<year>/<0000>``, yearly."""
+
+    __tablename__ = "school_admission_settings"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    prefix: Mapped[str] = mapped_column(String(8))
+    year_style: Mapped[str] = mapped_column(String(8))
+    separator: Mapped[str] = mapped_column(String(1))
+    digits: Mapped[int] = mapped_column(Integer)
+    restart_yearly: Mapped[bool] = mapped_column(Boolean)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        CheckConstraint("prefix ~ '^[A-Z0-9]{0,8}$'", name="prefix_format"),
+        CheckConstraint("year_style IN ('full', 'short', 'none')", name="year_style_known"),
+        CheckConstraint("separator IN ('/', '-', '')", name="separator_known"),
+        CheckConstraint("digits BETWEEN 3 AND 6", name="digits_range"),
+        CheckConstraint("year_style <> 'none' OR NOT restart_yearly", name="restart_needs_year"),
+    )
+
+
 class AdmissionCounterRow(Base):
-    """The last admission number the system issued in a school, per year."""
+    """The last admission number the system issued in a school, per year (``year`` 0 is the
+    running sequence of a school whose numbers never restart)."""
 
     __tablename__ = "school_admission_counters"
 

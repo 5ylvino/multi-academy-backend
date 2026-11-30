@@ -86,8 +86,11 @@ importer updated to map into it.
    discounts as school rules, balance brought forward as its own invoice kind. Fee schedules are
    the per-level, per-term fee items from R1. Late fees are deferred: they need a product decision
    (flat or percentage, grace days, waivers) and a scheduled job, and are not built yet.
-6. **R6 Admission numbers, privacy and consent**: admission-number pattern, NDPA consent for the AI
-   tutor, retention settings.
+6. **R6 Admission numbers, privacy and consent** (done): admission-number pattern per school,
+   guardian consent records for the AI tutor (in the app or a paper form, withdrawable with
+   erasure), retention settings for tutor conversations and read notifications with an hourly
+   purge. Data subject access and correction stay with people's records, the audit trail and
+   exports.
 7. **R7 External examinations** and insights on the new signals.
 8. **R8 Importer and end-to-end verification**: importer maps into the new model only; every route
    exercised against a running server.
