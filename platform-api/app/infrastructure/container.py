@@ -92,6 +92,7 @@ from app.use_cases.identity.notifications import (
     SendPasswordChangedEmail,
     SendPasswordResetEmail,
 )
+from app.use_cases.identity.people import PeopleRecords
 from app.use_cases.identity.refresh_session import RefreshSessionUseCase
 from app.use_cases.identity.revocations import SessionRevocations
 from app.use_cases.identity.session_issuer import SessionIssuer
@@ -197,6 +198,7 @@ class UseCases:
     password_resets: PasswordResets
     account_security: AccountSecurity
     revocations: SessionRevocations
+    people: PeopleRecords
     school_user_lifecycle: SchoolUserLifecycle
     dashboards: Dashboards
     documents: Documents
@@ -611,6 +613,13 @@ def build_container(
             uow_factory=uow, hasher=hasher, limiter=limiter, clock=clock, revocations=revocations
         ),
         revocations=revocations,
+        people=PeopleRecords(
+            uow_factory=uow,
+            clock=clock,
+            hasher=hasher,
+            secrets=secrets,
+            revocations=revocations,
+        ),
         school_user_lifecycle=SchoolUserLifecycle(
             uow_factory=uow,
             clock=clock,

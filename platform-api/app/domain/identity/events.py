@@ -14,7 +14,7 @@ class UserCreated(DomainEvent):
     name: ClassVar[str] = "identity.user_created"
     user_id: UUID
     realm: str
-    email: str
+    email: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -65,6 +65,7 @@ class PasswordChanged(DomainEvent):
     name: ClassVar[str] = "identity.password_changed"
     user_id: UUID
     realm: str
-    email: str
+    #: None for a student without an email address: nothing is sent.
+    email: str | None
     full_name: str
     how: str  # "reset" or "changed"

@@ -4,7 +4,7 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 30 Nov 2026 (school insights, Phase 4c). Next: Phase 5 (data migration from the old databases).
+Last updated: 30 Nov 2026 (people records, Phase 5a). Next: Phase 5b (import from the old school databases).
 
 ---
 
@@ -85,6 +85,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `e6afd4f` | School library: catalogue with ISBN check digits, copies with automatic or school barcodes (accession codes), lending by scanning with per-school loan period and limits for students and staff, no borrowing while a book is overdue, renewals (twice, borrowers may renew their own), returns, lost and withdrawn copies, a librarian's overdue list, borrowers' and parents' loan views, weekly overdue reminders to the student and parents from the worker; new `library:manage` and `library:read` permissions |
 | `a72c291` | Consent slips: leaders draft slips (trip, event, medical, media, other) for classes of one level in their section and send them, which fixes one reply per current student and tells the parents; parents agree or decline for their own child with a note and may change it until the reply-by time; students see theirs; leaders see every answer and class teachers their class's; reminders to parents who haven't answered (once a day); close and cancel (parents told); every answer and change audited |
 | `6ed5c10` | Hardening: owner-console tables (`platform_users`, `platform_mfa_factors`) moved to their own `console` schema; a separate `masms_console` database role is the only one that can lift school isolation (the app role is refused even with the bypass setting); the audit trail shows staff names to schools through a narrow view; production refuses to start without a distinct console database URL |
+| (this commit) | People records (Phase 5a): admission number (unique per school, typed or issued as `<year>/<number>`), gender, date of birth, phone (made international) and address per person; students may have no email and sign in with their admission number (the database refuses anyone else without an email; a student needs one before a staff or parent role); staff add students directly with a one-time password and reset students' passwords (sessions end at once); students' email can be added or changed later; user search finds admission numbers; old-system scrypt passwords verify and are replaced with Argon2id at first sign-in; email-sending paths skip people without an email |
 | `c3c68a0` | School insights (Phase 4c): students who need attention, for class teachers (their classes) and leaders (their part of the school), flagged by plain rules with the reasons (attendance this term under 90% or 75% with excused days left out, three or more absences in two weeks, average or subjects in the fail band of the school's own grading scale on the latest released card, average down ten points), high or medium, flag `insights.at_risk` on by default; AI drafts of report card comments for the class teacher or the head (live card figures and first names only go to the model, batched and in parallel, nothing saved: the teacher edits and saves through the comment route, refused once results are released, 30 an hour per person, every run audited with tokens), flag `ai.report_comments` off by default |
 | `217c964` | Teacher tutors and recommendations (Phase 4b): teachers publish a tutor profile (subjects, levels, specialisations, hourly fee, in person or online) that a leader lists or takes down with a reason; students, and parents for their own child, book 30 to 180 minute sessions 1 hour to 60 days ahead (fee pro-rated), the tutor accepts or declines, either side cancels before the start, the tutor records attended or missed and the family rates 1 to 5; a tutor can't hold two overlapping accepted sessions (app check plus GiST exclusion constraint); the worker expires unanswered requests and reminds both sides a day ahead; every step notifies the other side and is audited; teacher recommendations for a learner, subject and topic ranked by teaching their class or level, matching specialisations, effectiveness (their classes' approved results against other classes in the last three terms) and ratings, each with plain reasons; plan flag `tutoring.teachers`; new `tutoring:offer` and `tutoring:book` permissions |
 | `cb76c3d` | AI tutor (Phase 4a): students, and parents for their child, study a topic from their class's subjects with Claude (explain, practise or exam prep); practice questions marked by the server move a mastery score per topic and feed weak areas back into the tutor; every session comes with two to five YouTube lessons in watching order with how-to-use notes (chosen only from real search results, shared across schools for 30 days); daily allowance per learner set by the school; usage and tokens per school; teachers see their students' progress; plan flag `ai.tutor` plus a per-section "AI tutor" feature |
@@ -104,7 +105,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `39f1562` | Platform billing: plan prices (base + per student, per term by default), a subscription per school, invoices issued a week ahead, reminders, 14-day grace then suspension, payment (platform Paystack account, recorded bank transfer, or waiver) reinstates only billing suspensions; emailed pay link that works while suspended; console list/record/void/change plan/run; worker every 15 minutes |
 | `5f285a9` | Audit trail: every change recorded with who, what, field changes, request id, IP and device; append-only and RLS-protected; search, CSV export and plain-English labels for school leaders and owner staff; tests that fail when a new use case forgets to audit |
 
-**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0030`:
+**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0031`:
 
 1. `0001` foundation, identity, tenancy, platform
 2. `0002` school users, invites, academics
@@ -156,8 +157,10 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 29. `0029` tutor profiles and bookings (RLS; GiST exclusion so a tutor's accepted sessions can't
     overlap); `tutoring.teachers` flag, off by default
 30. `0030` flags `insights.at_risk` (on by default) and `ai.report_comments` (off by default)
+31. `0031` people records (RLS; unique admission number per school) and admission counters;
+    `school_users.email` nullable for students only (check constraint)
 
-**Quality at last run:** 673 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 699 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -177,7 +180,11 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
    - 4b **done**: teachers as tutors, bookings, and recommending teachers to a learner.
    - 4c **done**: school intelligence (report card comment drafts for teacher review, students at risk
      from attendance and results).
-4. **Phase 5 (next)**: data migration from the old per-school databases, cutover, hosting decision.
+4. **Phase 5**: data migration from the old per-school databases, cutover, hosting decision.
+   - 5a **done**: people records, students without email, old-system passwords.
+   - 5b next: an import command that reads one old school database (dry run first), keeps an
+     old-to-new id map so it can be re-run, and reports counts and rejects.
+   - 5c: historical results, fee balances, and the cutover runbook.
 5. **Final pass (owner's ask):** once everything is built, walk every flow end to end and make
    each one smooth, with no rough edges.
 6. Frontends: owner console, then school app.
@@ -318,6 +325,9 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | Accepted tutoring sessions can't overlap, enforced by a GiST exclusion constraint as well as the app | Two accepts at the same instant can't both pass an app-only check |
 | Students who need attention are flagged by rules a teacher can check, not by a predictive model | Every flag comes with its reason and the figures behind it, so a teacher can trust it, explain it to a parent and act; no student is labelled by an opaque score |
 | AI comment drafts are never saved; the teacher saves the comment | Every word a family reads was chosen by a person at the school; the model sees first names and figures only |
+| Students may have no email; they sign in with their admission number | Many Nigerian pupils have no email address. Everyone else still needs one (database check), because invitations, resets and alerts go by email |
+| One-time passwords for students are shown once and never stored in clear | The school prints or reads them to the student; a lost one is reset, not recovered |
+| Old-system password hashes are kept and upgraded at sign-in | Nobody has to reset their password at cutover; each hash becomes Argon2id the first time it's used |
 | The server keeps the exam clock | A student's device clock can't be trusted; deadlines, the grace period and auto-submission are all decided on the server |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 

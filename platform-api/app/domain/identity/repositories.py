@@ -10,6 +10,7 @@ from uuid import UUID
 from app.domain.identity.guardians import GuardianLink
 from app.domain.identity.invite import UserInvite
 from app.domain.identity.mfa import TotpFactor
+from app.domain.identity.profile import PersonProfile
 from app.domain.identity.session import RefreshSession
 from app.domain.identity.user import UserAccount
 from app.domain.shared.value_objects import EmailAddress, Page
@@ -69,6 +70,24 @@ class UserRepository(Protocol):
         within: SectionFilter | None = None,
     ) -> Page[UserAccount]:
         """``within`` limits the list to one part of the school (see ``SectionFilter``)."""
+        ...
+
+
+class ProfileRepository(Protocol):
+    """People's school records (tenant-scoped)."""
+
+    async def get(self, user_id: UUID) -> PersonProfile | None: ...
+
+    async def many(self, user_ids: set[UUID]) -> dict[UUID, PersonProfile]: ...
+
+    async def save(self, profile: PersonProfile) -> None:
+        """Insert or update. Raises ``Conflict`` (``admission_no_taken``) for a number in use."""
+        ...
+
+    async def user_by_admission_no(self, admission_no: str) -> UUID | None: ...
+
+    async def next_admission_number(self, year: int) -> int:
+        """Reserve the next number for this year (safe under concurrency)."""
         ...
 
 

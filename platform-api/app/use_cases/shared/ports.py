@@ -25,6 +25,7 @@ from app.domain.identity.repositories import (
     GuardianRepository,
     InviteRepository,
     MfaRepository,
+    ProfileRepository,
     RefreshSessionRepository,
     UserRepository,
 )
@@ -332,6 +333,9 @@ class UnitOfWork(Protocol):
 
     @property
     def guardians(self) -> GuardianRepository: ...
+
+    @property
+    def profiles(self) -> ProfileRepository: ...
 
     @property
     def attendance(self) -> AttendanceRepository: ...

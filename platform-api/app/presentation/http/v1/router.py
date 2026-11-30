@@ -20,6 +20,7 @@ from app.presentation.http.v1.identity import (
     account_routes,
     guardian_routes,
     mfa_routes,
+    people_routes,
     school_mfa_routes,
     users,
 )
@@ -54,6 +55,7 @@ api_router.include_router(tenancy.platform_router)
 api_router.include_router(platform.router)
 api_router.include_router(users.router)
 api_router.include_router(guardian_routes.router)
+api_router.include_router(people_routes.router)
 api_router.include_router(sections.router)
 api_router.include_router(portal_routes.router)
 api_router.include_router(documents_routes.router)

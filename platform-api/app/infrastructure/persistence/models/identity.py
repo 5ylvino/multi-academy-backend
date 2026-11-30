@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
+    Date,
     DateTime,
     ForeignKeyConstraint,
     Index,
@@ -46,14 +48,63 @@ class SchoolUserRow(_UserColumns, Base):
 
     tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    #: None only for students who sign in with their admission number.
+    email: Mapped[str | None] = mapped_column(String(254))  # type: ignore[assignment]
     capabilities: Mapped[list[str]] = mapped_column(ARRAY(String(64)), server_default=text("'{}'"))
     primary_owner: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
         UniqueConstraint("tenant_id", "email", name="uq_school_users_tenant_email"),
+        CheckConstraint(
+            "email IS NOT NULL OR roles = ARRAY['student']::varchar[]",
+            name="email_or_student",
+        ),
         Index("ix_school_users_id", "id"),
         Index("ix_school_users_roles", "roles", postgresql_using="gin"),
+    )
+
+
+class SchoolUserProfileRow(Base):
+    """A person's school record: admission number, gender, birthday, phone, address."""
+
+    __tablename__ = "school_user_profiles"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    admission_no: Mapped[str | None] = mapped_column(String(20))
+    gender: Mapped[str | None] = mapped_column(String(8))
+    date_of_birth: Mapped[date | None] = mapped_column(Date)
+    phone: Mapped[str | None] = mapped_column(String(16))
+    address: Mapped[str | None] = mapped_column(String(300))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "user_id"],
+            ["school_users.tenant_id", "school_users.id"],
+            ondelete="CASCADE",
+            name="fk_school_user_profiles_user",
+        ),
+        UniqueConstraint("tenant_id", "admission_no", name="uq_school_user_profiles_admission"),
+        CheckConstraint("admission_no = upper(admission_no)", name="admission_upper"),
+        CheckConstraint("gender IN ('female', 'male')", name="gender_known"),
+        Index("ix_school_user_profiles_phone", "tenant_id", "phone"),
+    )
+
+
+class AdmissionCounterRow(Base):
+    """The last admission number the system issued in a school, per year."""
+
+    __tablename__ = "school_admission_counters"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    year: Mapped[int] = mapped_column(Integer, primary_key=True)
+    last_number: Mapped[int] = mapped_column(Integer)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        CheckConstraint("last_number > 0", name="positive"),
     )
 
 

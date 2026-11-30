@@ -298,6 +298,7 @@ class SqlCommunicationRepository:
         stmt = select(u.id, u.email, u.full_name).where(
             u.tenant_id == self._tid,
             u.status == "active",
+            u.email.is_not(None),
             u.roles.overlap(sorted(audience.roles)),
         )
         if audience.class_ids:

@@ -357,7 +357,7 @@ class StartMfaEnrolment(MfaUseCase):
         return MfaSetup(
             secret=totp.encode_secret(secret),
             otpauth_uri=totp.provisioning_uri(
-                secret, account=user.email.value, issuer=self._totp_issuer
+                secret, account=_account_label(user), issuer=self._totp_issuer
             ),
         )
 
@@ -529,7 +529,7 @@ class StartMfaSetup(MfaUseCase):
         return MfaSetup(
             secret=totp.encode_secret(secret),
             otpauth_uri=totp.provisioning_uri(
-                secret, account=user.email.value, issuer=self._totp_issuer
+                secret, account=_account_label(user), issuer=self._totp_issuer
             ),
         )
 
@@ -586,3 +586,8 @@ class DisableMfa(MfaUseCase):
             await uow.users.save(user)
             uow.audit(_audit("identity.mfa_disabled", user, user.id))
             await uow.commit()
+
+
+def _account_label(user: UserAccount) -> str:
+    """How the account is named in the authenticator app."""
+    return user.email.value if user.email else user.full_name

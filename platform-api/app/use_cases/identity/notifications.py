@@ -86,6 +86,8 @@ class SendPasswordChangedEmail:
         self._email = email
 
     async def __call__(self, payload: Mapping[str, Any]) -> None:
+        if not payload.get("email"):
+            return
         name = str(payload["full_name"])
         how = "reset" if payload.get("how") == "reset" else "changed"
         text = (

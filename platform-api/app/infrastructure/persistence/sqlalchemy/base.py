@@ -22,6 +22,8 @@ class Base(DeclarativeBase):
 #: and a test asserts that every table with a ``tenant_id`` column is either here or allow-listed.
 TENANT_SCOPED_TABLES: tuple[str, ...] = (
     "school_users",
+    "school_user_profiles",
+    "school_admission_counters",
     "email_verifications",
     "user_invites",
     "school_guardian_links",

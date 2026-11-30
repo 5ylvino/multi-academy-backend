@@ -9,11 +9,13 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select, update
 from sqlalchemy import delete as sa_delete
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.identity.guardians import GuardianLink, Relationship
 from app.domain.identity.invite import UserInvite
 from app.domain.identity.mfa import TotpFactor
+from app.domain.identity.profile import Gender, PersonProfile
 from app.domain.identity.repositories import SectionFilter, SessionSummary
 from app.domain.identity.roles import Realm
 from app.domain.identity.session import RefreshSession
@@ -26,11 +28,13 @@ from app.infrastructure.persistence.models.academics import (
     SectionStaffRow,
 )
 from app.infrastructure.persistence.models.identity import (
+    AdmissionCounterRow,
     AuthSessionRow,
     GuardianLinkRow,
     PlatformMfaFactorRow,
     PlatformUserRow,
     SchoolMfaFactorRow,
+    SchoolUserProfileRow,
     SchoolUserRow,
     UserInviteRow,
 )
@@ -44,7 +48,7 @@ def _school_to_domain(row: SchoolUserRow) -> UserAccount:
         id=row.id,
         realm=Realm.SCHOOL,
         tenant_id=row.tenant_id,
-        email=EmailAddress(row.email),
+        email=EmailAddress(row.email) if row.email else None,
         full_name=row.full_name,
         password_hash=row.password_hash,
         roles=frozenset(row.roles),
@@ -81,7 +85,7 @@ def _platform_to_domain(row: PlatformUserRow) -> UserAccount:
 
 def _mutable_fields(user: UserAccount) -> dict[str, object]:
     return {
-        "email": user.email.value,
+        "email": user.email.value if user.email else None,
         "full_name": user.full_name,
         "password_hash": user.password_hash,
         "roles": sorted(user.roles),
@@ -244,8 +248,17 @@ class SqlUserRepository:
             stmt = stmt.where(SchoolUserRow.roles.contains([role]))
         if search:
             pattern = f"%{search.replace('%', '').replace('_', '')}%"
+            by_admission = exists().where(
+                SchoolUserProfileRow.tenant_id == SchoolUserRow.tenant_id,
+                SchoolUserProfileRow.user_id == SchoolUserRow.id,
+                SchoolUserProfileRow.admission_no == search.strip().upper(),
+            )
             stmt = stmt.where(
-                or_(SchoolUserRow.full_name.ilike(pattern), SchoolUserRow.email.ilike(pattern))
+                or_(
+                    SchoolUserRow.full_name.ilike(pattern),
+                    SchoolUserRow.email.ilike(pattern),
+                    by_admission,
+                )
             )
         if cursor:
             try:
@@ -642,3 +655,89 @@ class SqlGuardianRepository:
             )
         )
         return found is not None
+
+
+def _profile(row: SchoolUserProfileRow) -> PersonProfile:
+    return PersonProfile(
+        tenant_id=row.tenant_id,
+        user_id=row.user_id,
+        admission_no=row.admission_no,
+        gender=Gender(row.gender) if row.gender else None,
+        date_of_birth=row.date_of_birth,
+        phone=row.phone,
+        address=row.address,
+        updated_at=row.updated_at,
+    )
+
+
+class SqlProfileRepository:
+    def __init__(self, session: AsyncSession, scope: ScopeState) -> None:
+        self._s = session
+        self._scope = scope
+
+    @property
+    def _tid(self) -> UUID:
+        if self._scope.tenant_id is None:
+            raise RuntimeError("Profiles need a tenant scope.")
+        return self._scope.tenant_id
+
+    async def get(self, user_id: UUID) -> PersonProfile | None:
+        row = await self._s.get(SchoolUserProfileRow, (self._tid, user_id))
+        return _profile(row) if row else None
+
+    async def many(self, user_ids: set[UUID]) -> dict[UUID, PersonProfile]:
+        if not user_ids:
+            return {}
+        rows = await self._s.scalars(
+            select(SchoolUserProfileRow).where(
+                SchoolUserProfileRow.tenant_id == self._tid,
+                SchoolUserProfileRow.user_id.in_(user_ids),
+            )
+        )
+        return {r.user_id: _profile(r) for r in rows}
+
+    async def save(self, profile: PersonProfile) -> None:
+        values = {
+            "admission_no": profile.admission_no,
+            "gender": profile.gender.value if profile.gender else None,
+            "date_of_birth": profile.date_of_birth,
+            "phone": profile.phone,
+            "address": profile.address,
+            "updated_at": profile.updated_at,
+        }
+        stmt = pg_insert(SchoolUserProfileRow).values(
+            tenant_id=self._tid, user_id=profile.user_id, **values
+        )
+        try:
+            async with self._s.begin_nested():
+                await self._s.execute(
+                    stmt.on_conflict_do_update(index_elements=["tenant_id", "user_id"], set_=values)
+                )
+        except IntegrityError as exc:
+            if "uq_school_user_profiles_admission" in str(exc.orig):
+                raise Conflict(
+                    "Another student already has this admission number.",
+                    code="admission_no_taken",
+                    details={"field": "admission_no"},
+                ) from exc
+            raise
+
+    async def user_by_admission_no(self, admission_no: str) -> UUID | None:
+        return await self._s.scalar(
+            select(SchoolUserProfileRow.user_id).where(
+                SchoolUserProfileRow.tenant_id == self._tid,
+                SchoolUserProfileRow.admission_no == admission_no.strip().upper(),
+            )
+        )
+
+    async def next_admission_number(self, year: int) -> int:
+        stmt = (
+            pg_insert(AdmissionCounterRow)
+            .values(tenant_id=self._tid, year=year, last_number=1)
+            .on_conflict_do_update(
+                index_elements=["tenant_id", "year"],
+                set_={"last_number": AdmissionCounterRow.last_number + 1},
+            )
+            .returning(AdmissionCounterRow.last_number)
+        )
+        return int((await self._s.execute(stmt)).scalar_one())

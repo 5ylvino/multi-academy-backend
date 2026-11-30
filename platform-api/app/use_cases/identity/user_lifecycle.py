@@ -200,7 +200,8 @@ class SchoolUserLifecycle:
                     details={"missing": ["roles:assign"]},
                 )
             # Someone who never accepted their invitation goes back to waiting for one.
-            never_signed_in = user.last_login_at is None
+            # Students without an email sign in with the password the school gave them instead.
+            never_signed_in = user.last_login_at is None and user.email is not None
             user.enable()
             if never_signed_in:
                 user.status = UserStatus.PENDING
@@ -219,6 +220,11 @@ class SchoolUserLifecycle:
         token = self._secrets.token()
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
             user = await self._target(uow, user_id)
+            if user.email is None:
+                raise InvalidStateTransition(
+                    "This student has no email address. Reset their password instead.",
+                    code="no_email",
+                )
             if user.status is not UserStatus.PENDING:
                 raise InvalidStateTransition(
                     "This person has already set their password.", code="invite_not_pending"

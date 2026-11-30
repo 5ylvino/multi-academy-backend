@@ -50,7 +50,11 @@ class SendReportCardEmails:
                     if (guardian.parent_id, student_id) in sent_to:
                         continue
                     parent = await uow.users.get(guardian.parent_id)
-                    if parent is None or parent.status is not UserStatus.ACTIVE:
+                    if (
+                        parent is None
+                        or parent.status is not UserStatus.ACTIVE
+                        or parent.email is None
+                    ):
                         continue
                     sent_to.add((guardian.parent_id, student_id))
                     messages.append(

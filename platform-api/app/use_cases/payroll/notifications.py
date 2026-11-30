@@ -36,7 +36,7 @@ class SendPayslipReadyEmails:
         if tenant is None:
             return
         for person in people:
-            if person is None or person.status is not UserStatus.ACTIVE:
+            if person is None or person.status is not UserStatus.ACTIVE or person.email is None:
                 continue
             first = person.full_name.split()[0] if person.full_name.strip() else "there"
             lead = (

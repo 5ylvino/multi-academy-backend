@@ -38,6 +38,8 @@ class SendUrgentConcernAlert:
             "A child may be at immediate risk. Please review it now."
         )
         for person in leads:
+            if person.email is None:
+                continue
             await self._email.send(
                 EmailMessage(
                     to=str(person.email),

@@ -1,9 +1,11 @@
-"""Sign in with email and password, for school users or platform staff."""
+"""Sign in with email and password, for school users or platform staff. Students may give their
+admission number instead of an email address."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.domain.identity.profile import clean_admission_no
 from app.domain.identity.roles import Realm
 from app.domain.identity.user import LoginPolicy, UserAccount
 from app.domain.shared.errors import AuthenticationFailed, TenantUnavailable
@@ -26,6 +28,7 @@ from app.use_cases.shared.ports import (
 )
 
 _BAD_CREDENTIALS = "Email or password is incorrect."
+_BAD_ADMISSION = "Admission number or password is incorrect."
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +38,8 @@ class SignInCommand:
     password: str
     school_slug: str | None
     client: ClientInfo
+    #: Instead of ``email``: a student's admission number (school realm only).
+    admission_no: str | None = None
 
 
 class SignIn:
@@ -59,16 +64,27 @@ class SignIn:
 
     async def __call__(self, cmd: SignInCommand) -> IssuedSession | MfaChallenge:
         """A session, or, when a second factor is required, a challenge to complete it with."""
-        email = EmailAddress(cmd.email)
+        by_admission = cmd.admission_no is not None and cmd.realm is Realm.SCHOOL
+        if by_admission:
+            number = clean_admission_no(cmd.admission_no) or ""
+            identity = f"adm:{(cmd.school_slug or '').lower()}:{number}"
+            bad = _BAD_ADMISSION
+            email = None
+        else:
+            email = EmailAddress(cmd.email)
+            identity = str(email)
+            bad = _BAD_CREDENTIALS
         await self._limiter.hit(f"signin:ip:{cmd.client.ip_address}", limit=60, window_seconds=60)
-        await self._limiter.hit(f"signin:email:{cmd.realm}:{email}", limit=10, window_seconds=300)
+        await self._limiter.hit(
+            f"signin:email:{cmd.realm}:{identity}", limit=10, window_seconds=300
+        )
 
         scope = Scope.platform_wide() if cmd.realm is Realm.PLATFORM else Scope.registry()
         async with self._uow_factory(scope) as uow:
             user, config_version = await self._find_user(uow, cmd, email)
             if user is None:
                 await self._hasher.burn_time()
-                raise AuthenticationFailed(_BAD_CREDENTIALS)
+                raise AuthenticationFailed(bad)
 
             now = self._clock.now()
             user.ensure_can_sign_in(now)
@@ -78,7 +94,7 @@ class SignIn:
                 await uow.users.save(user)
                 uow.audit(sign_in_audit.sign_in_failed(user, reason="wrong_password"))
                 await uow.commit()
-                raise AuthenticationFailed(_BAD_CREDENTIALS)
+                raise AuthenticationFailed(bad)
 
             rehashed = self._hasher.needs_rehash(user.password_hash)
             if rehashed:
@@ -103,9 +119,11 @@ class SignIn:
             return issued
 
     async def _find_user(
-        self, uow: UnitOfWork, cmd: SignInCommand, email: EmailAddress
+        self, uow: UnitOfWork, cmd: SignInCommand, email: EmailAddress | None
     ) -> tuple[UserAccount | None, int | None]:
         if cmd.realm is Realm.PLATFORM:
+            if email is None:
+                return None, None
             return await uow.users.get_platform_user_by_email(email), None
         if not cmd.school_slug:
             raise AuthenticationFailed(_BAD_CREDENTIALS)
@@ -118,4 +136,11 @@ class SignIn:
                 details={"status": tenant.status.value},
             )
         await uow.enter_tenant(tenant.id)
-        return await uow.users.get_school_user_by_email(tenant.id, email), tenant.config_version
+        if email is not None:
+            return await uow.users.get_school_user_by_email(tenant.id, email), tenant.config_version
+        user_id = await uow.profiles.user_by_admission_no(cmd.admission_no or "")
+        user = await uow.users.get(user_id) if user_id else None
+        # Only students sign in this way; staff and parents use their email.
+        if user is None or user.roles != frozenset({"student"}):
+            return None, tenant.config_version
+        return user, tenant.config_version

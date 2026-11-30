@@ -30,7 +30,7 @@ class AcceptInviteRequest(ApiModel):
 
 class SchoolUserResponse(ApiModel):
     id: UUID
-    email: str
+    email: str | None
     full_name: str
     roles: list[str]
     capabilities: list[str]

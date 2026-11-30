@@ -47,7 +47,7 @@ _UNUSABLE_PASSWORD = "!invite-pending"  # noqa: S105 - not a hash any password c
 @dataclass(frozen=True, slots=True)
 class SchoolUserView:
     id: UUID
-    email: str
+    email: str | None
     full_name: str
     roles: list[str]
     capabilities: list[str]
@@ -59,7 +59,7 @@ class SchoolUserView:
     def of(cls, user: UserAccount) -> SchoolUserView:
         return cls(
             id=user.id,
-            email=user.email.value,
+            email=user.email.value if user.email else None,
             full_name=user.full_name,
             roles=sorted(user.roles),
             capabilities=sorted(user.capabilities),
@@ -223,7 +223,7 @@ class AcceptInvite:
             user = await uow.users.get(invite.user_id)
             if user is None:
                 raise NotFound("This invitation is not valid.")
-            validate_password(cmd.password, email=user.email.value)
+            validate_password(cmd.password, email=user.email.value if user.email else None)
             invite.accept(now)
             await uow.invites.save(invite)
             user.change_password_hash(await self._hasher.hash(cmd.password))

@@ -92,7 +92,7 @@ TEST_REDIS_URL=redis://localhost:6379/15 uv run pytest --cov
 | POST | `/api/v1/schools` | public: register a school |
 | POST | `/api/v1/schools/{slug}/verify` | public: verify email, start trial, sign in |
 | POST | `/api/v1/schools/{slug}/verification/resend` | public |
-| POST | `/api/v1/auth/sign-in`, `/refresh`, `/sign-out` | school users |
+| POST | `/api/v1/auth/sign-in`, `/refresh`, `/sign-out` | school users: `email` or, for students, `admission_no` (one of the two), with `password` and `school` |
 | GET | `/api/v1/auth/me`, `/api/v1/bootstrap` | school users |
 | POST | `/api/v1/platform/auth/sign-in` | platform staff: password step, returns an MFA challenge |
 | POST | `/api/v1/platform/auth/mfa/enrolment`, `/mfa/enrolment/confirm` | first sign-in: set up the authenticator app |
@@ -743,3 +743,18 @@ Needs the `tutoring.teachers` platform flag (off by default). Fees are recorded 
 
 - Only first names and figures go to the model, never surnames or ids. Drafts come in batches of
   eight, four at a time; a batch that fails comes back with `draft: null` to retry.
+
+## People's records and students without email
+
+| Method | Path | Who and what |
+|---|---|---|
+| GET | `/api/v1/people/{user_id}` | The record: admission number, gender, date of birth, phone, address. Yourself, your child, or people you manage (`users:read`, or `students:read` for students, within your section) |
+| PATCH | `/api/v1/people/{user_id}` | Change only the fields sent (`null` clears one). `users:update`, or `students:update` for students; people change their own phone and address. Phones become international (`0803...` to `+234803...`). Only students have admission numbers and only students' email can be changed here |
+| POST | `/api/v1/people/students` | `users:create`: add a student with or without an email. Admission number typed, or issued as `<year>/<number>`. Returns a one-time password to hand over (never shown again) |
+| POST | `/api/v1/people/students/{id}/password-reset` | `users:update`: a new one-time password for a student; their sessions end at once |
+
+- Students without an email sign in with their admission number (any case). Everyone else needs
+  an email, enforced in the database; a student must get an email before taking a staff or parent
+  role. `GET /users?q=` also finds people by exact admission number.
+- Passwords from the old system (scrypt, written by its Node service) still work, and are replaced
+  with Argon2id at the first sign-in.

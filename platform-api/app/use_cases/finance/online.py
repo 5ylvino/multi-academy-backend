@@ -293,6 +293,12 @@ class OnlinePayments:
             payer = await uow.users.get(actor.user_id)
             if payer is None:  # pragma: no cover - the principal's account exists
                 raise NotFound("Account not found.")
+            if payer.email is None:
+                raise ValidationFailed(
+                    "Online payment needs an email address for the receipt. Ask a parent to pay, "
+                    "or ask the school to add your email.",
+                    code="payer_email_required",
+                )
             checkout = Checkout.start(
                 tenant_id=tenant_id,
                 provider=account.provider,

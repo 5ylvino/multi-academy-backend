@@ -54,7 +54,7 @@ class SendUrgentClinicEmail:
             "Please contact the school as soon as you can."
         )
         for parent in parents:
-            if parent is None or parent.status is not UserStatus.ACTIVE:
+            if parent is None or parent.status is not UserStatus.ACTIVE or parent.email is None:
                 continue
             await self._email.send(
                 EmailMessage(

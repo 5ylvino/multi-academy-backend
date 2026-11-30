@@ -36,7 +36,8 @@ async def school_sign_in(
     issued = await uc.school_sign_in(
         SignInCommand(
             realm=Realm.SCHOOL,
-            email=body.email,
+            email=body.email or "",
+            admission_no=body.admission_no,
             password=body.password,
             school_slug=body.school,
             client=client,

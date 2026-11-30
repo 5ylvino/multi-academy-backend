@@ -59,7 +59,7 @@ def _changed(user: UserAccount, how: str) -> PasswordChanged:
         tenant_id=user.tenant_id,
         user_id=user.id,
         realm=user.realm.value,
-        email=user.email.value,
+        email=user.email.value if user.email else None,
         full_name=user.full_name,
         how=how,
     )
@@ -145,7 +145,7 @@ class PasswordResets:
                     tenant_id=user.tenant_id,
                     user_id=user.id,
                     realm=user.realm.value,
-                    email=user.email.value,
+                    email=email.value,
                     full_name=user.full_name,
                     school_slug=slug,
                     school_name=school_name,
@@ -181,7 +181,7 @@ class PasswordResets:
             ):
                 await self._cache.delete(key)
                 raise AuthenticationFailed(_BAD_LINK, code="reset_link_invalid")
-            validate_password(cmd.new_password, email=user.email.value)
+            validate_password(cmd.new_password, email=user.email.value if user.email else None)
             if await self._hasher.verify(user.password_hash, cmd.new_password):
                 raise ValidationFailed(
                     "Choose a password you haven't used here before.",
@@ -265,7 +265,7 @@ class AccountSecurity:
                 raise AuthenticationFailed(
                     "Your current password is incorrect.", code="wrong_password"
                 )
-            validate_password(new, email=user.email.value)
+            validate_password(new, email=user.email.value if user.email else None)
             if current == new:
                 raise ValidationFailed(
                     "Choose a new password, not the one you have now.",

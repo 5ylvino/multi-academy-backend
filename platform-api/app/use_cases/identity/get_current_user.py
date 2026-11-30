@@ -18,7 +18,7 @@ class CurrentUser:
     id: UUID
     realm: str
     tenant_id: UUID | None
-    email: str
+    email: str | None
     full_name: str
     roles: list[str]
     permissions: list[str]
@@ -47,7 +47,7 @@ class GetCurrentUser:
             id=user.id,
             realm=user.realm.value,
             tenant_id=user.tenant_id,
-            email=user.email.value,
+            email=user.email.value if user.email else None,
             full_name=user.full_name,
             roles=sorted(user.roles),
             permissions=sorted(user.permissions.grants),

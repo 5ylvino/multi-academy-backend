@@ -37,7 +37,8 @@ class LoginPolicy:
 class UserAccount(AggregateRoot):
     realm: Realm
     tenant_id: UUID | None
-    email: EmailAddress
+    #: None only for a student who signs in with their admission number.
+    email: EmailAddress | None
     full_name: str
     password_hash: str
     roles: frozenset[str]
@@ -56,6 +57,14 @@ class UserAccount(AggregateRoot):
             raise ValueError("School users must belong to a tenant.")
         if self.realm is Realm.PLATFORM and self.tenant_id is not None:
             raise ValueError("Platform users must not belong to a tenant.")
+        if self.email is None and not self.may_go_without_email(self.realm, self.roles):
+            raise ValidationFailed(
+                "Only students can go without an email address.", details={"field": "email"}
+            )
+
+    @staticmethod
+    def may_go_without_email(realm: Realm, roles: frozenset[str]) -> bool:
+        return realm is Realm.SCHOOL and roles == frozenset({"student"})
 
     @classmethod
     def create(
@@ -63,7 +72,7 @@ class UserAccount(AggregateRoot):
         *,
         realm: Realm,
         tenant_id: UUID | None,
-        email: EmailAddress,
+        email: EmailAddress | None,
         full_name: str,
         password_hash: str,
         roles: frozenset[str],
@@ -86,7 +95,12 @@ class UserAccount(AggregateRoot):
             created_at=now,
         )
         user.record(
-            UserCreated(tenant_id=tenant_id, user_id=user.id, realm=realm.value, email=email.value)
+            UserCreated(
+                tenant_id=tenant_id,
+                user_id=user.id,
+                realm=realm.value,
+                email=email.value if email else None,
+            )
         )
         return user
 
@@ -149,6 +163,13 @@ class UserAccount(AggregateRoot):
         self.failed_login_count = 0
         self.locked_until = None
 
+    def change_email(self, email: EmailAddress | None) -> None:
+        if email is None and not self.may_go_without_email(self.realm, self.roles):
+            raise ValidationFailed(
+                "Only students can go without an email address.", details={"field": "email"}
+            )
+        self.email = email
+
     def rename(self, full_name: str) -> None:
         clean = " ".join(full_name.split())
         if not 1 <= len(clean) <= 160:
@@ -161,6 +182,11 @@ class UserAccount(AggregateRoot):
         if self.primary_owner and "director" not in roles:
             raise InvalidStateTransition(
                 "The school owner always keeps the director role.", code="owner_keeps_director"
+            )
+        if self.email is None and not self.may_go_without_email(self.realm, roles):
+            raise ValidationFailed(
+                "Add an email address before giving this person a staff or parent role.",
+                details={"field": "roles"},
             )
         self.roles = roles
         self.capabilities = capabilities
