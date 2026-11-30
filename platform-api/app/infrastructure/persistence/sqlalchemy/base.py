@@ -66,6 +66,8 @@ TENANT_SCOPED_TABLES: tuple[str, ...] = (
     "finance_expense_categories",
     "finance_budgets",
     "finance_expenses",
+    "consent_slips",
+    "consent_replies",
     "library_settings",
     "library_books",
     "library_copies",

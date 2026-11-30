@@ -23,6 +23,7 @@ from app.infrastructure.persistence.repositories.cbt import SqlCbtRepository
 from app.infrastructure.persistence.repositories.communication import (
     SqlCommunicationRepository,
 )
+from app.infrastructure.persistence.repositories.consent import SqlConsentRepository
 from app.infrastructure.persistence.repositories.documents import SqlDocumentRepository
 from app.infrastructure.persistence.repositories.finance import SqlFinanceRepository
 from app.infrastructure.persistence.repositories.hostel import SqlHostelRepository
@@ -127,6 +128,7 @@ class SqlAlchemyUnitOfWork:
         self.cbt = SqlCbtRepository(s, self._scope)
         self.planning = SqlPlanningRepository(s, self._scope)
         self.library = SqlLibraryRepository(s, self._scope)
+        self.consent = SqlConsentRepository(s, self._scope)
         return self
 
     async def __aexit__(

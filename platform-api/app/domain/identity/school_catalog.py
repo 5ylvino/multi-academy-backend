@@ -460,6 +460,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "cbt:read",
                 "classes:read",
                 "clinic:read",
+                "consent:read",
                 "correspondence:manage",
                 "dashboards:view",
                 "lesson_notes:manage",

@@ -14,6 +14,7 @@ from app.domain.assessment.repositories import AssessmentRepository
 from app.domain.attendance.repositories import AttendanceRepository
 from app.domain.cbt.repositories import CbtRepository
 from app.domain.communication.repositories import CommunicationRepository
+from app.domain.consent.repositories import ConsentRepository
 from app.domain.documents.repositories import DocumentRepository
 from app.domain.finance.repositories import (
     FinanceRepository,
@@ -350,6 +351,9 @@ class UnitOfWork(Protocol):
 
     @property
     def library(self) -> LibraryRepository: ...
+
+    @property
+    def consent(self) -> ConsentRepository: ...
 
     @property
     def sections(self) -> SectionRepository: ...

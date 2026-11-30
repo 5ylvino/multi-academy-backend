@@ -49,6 +49,7 @@ from app.use_cases.cbt.taking import CbtTaking
 from app.use_cases.communication.alerts import SendUrgentAnnouncement
 from app.use_cases.communication.announcements import Announcements
 from app.use_cases.communication.conversations import Conversations
+from app.use_cases.consent.slips import ConsentSlips
 from app.use_cases.documents.letterhead import Letterheads
 from app.use_cases.documents.rendering import RenderDocument
 from app.use_cases.documents.service import Documents
@@ -195,6 +196,7 @@ class UseCases:
     lesson_notes: LessonNotes
     promotions: Promotions
     library: Library
+    consent_slips: ConsentSlips
     letterheads: Letterheads
     find_platform_user_id: FindPlatformUserId
     student_registers: StudentRegisters
@@ -571,6 +573,7 @@ def build_container(
         lesson_notes=LessonNotes(uow_factory=uow, clock=clock),
         promotions=Promotions(uow_factory=uow, clock=clock),
         library=Library(uow_factory=uow, clock=clock, school_time=school_time),
+        consent_slips=ConsentSlips(uow_factory=uow, clock=clock),
         find_platform_user_id=FindPlatformUserId(uow_factory=uow),
         student_registers=StudentRegisters(uow_factory=uow, clock=clock, school_time=school_time),
         staff_attendance=StaffAttendance(

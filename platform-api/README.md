@@ -654,3 +654,14 @@ Times are 24-hour `HH:MM` in the school's time zone; days run 1 (Monday) to 7.
 
 The worker reminds the borrower, and a student's parents, once a week while a book is overdue.
 
+## Consent slips
+
+| Method | Path | Who and what |
+|---|---|---|
+| POST, GET | `/api/v1/consent/slips` | `consent:manage` drafts a slip for classes of one level in their section; lists slips with answer counts |
+| GET, PUT | `/api/v1/consent/slips/{id}` | Every answer for leaders, the class's answers for its class teacher; change a draft |
+| POST | `/api/v1/consent/slips/{id}/send` | Asks about each current student of the classes and tells their parents |
+| POST | `/api/v1/consent/slips/{id}/remind`, `/close`, `/cancel` | Remind parents who haven't answered (once a day); stop answers; cancel (parents are told) |
+| GET | `/api/v1/consent/mine` | A parent's children's slips, or a student's own |
+| POST | `/api/v1/consent/slips/{id}/answer` | A parent agrees or declines for their child, with a note; changeable until the reply-by time |
+
