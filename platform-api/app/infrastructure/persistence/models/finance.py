@@ -156,6 +156,7 @@ class InvoiceRow(Base):
     voided_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     void_reason: Mapped[str | None] = mapped_column(String(500))
+    instalments: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
     __table_args__ = (
@@ -608,4 +609,42 @@ class ExpenseRow(Base):
         ),
         Index("ix_finance_expenses_term", "tenant_id", "term_id", "category_id", "status"),
         Index("ix_finance_expenses_status", "tenant_id", "status", "id"),
+    )
+
+
+class InstalmentPlanRow(Base):
+    """A way to split a term invoice into parts, e.g. 60% at resumption, 40% by mid-term."""
+
+    __tablename__ = "finance_instalment_plans"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    parts: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        Index("uq_finance_instalment_plans_name", "tenant_id", text("lower(name)"), unique=True),
+    )
+
+
+class DiscountRulesRow(Base):
+    """A school's family and staff-child discounts. No row means none."""
+
+    __tablename__ = "finance_discount_rules"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    second_child_bp: Mapped[int] = mapped_column(Integer)
+    third_child_bp: Mapped[int] = mapped_column(Integer)
+    staff_child_bp: Mapped[int] = mapped_column(Integer)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        CheckConstraint(
+            "second_child_bp BETWEEN 0 AND 5000 AND third_child_bp BETWEEN 0 AND 5000 "
+            "AND staff_child_bp BETWEEN 0 AND 5000",
+            name="discounts_range",
+        ),
     )

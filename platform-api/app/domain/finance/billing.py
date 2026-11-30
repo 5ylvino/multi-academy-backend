@@ -6,12 +6,14 @@ and issuing a new one, so every number a parent has seen stays explainable.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 from typing import ClassVar
 from uuid import UUID
 
+from app.domain.finance.plans import Instalment, InstalmentPlan, due_by
 from app.domain.shared.entity import AggregateRoot, Entity
 from app.domain.shared.errors import InvalidStateTransition, ValidationFailed
 from app.domain.shared.events import DomainEvent
@@ -108,7 +110,9 @@ class Scholarship(Entity):
 class InvoiceKind(StrEnum):
     TERM = "term"  # from a billing run; at most one live term invoice per student and term
     ADHOC = "adhoc"  # optional items, one-off charges
-    OPENING = "opening"  # what a student owed in the old system at cutover
+    #: arrears carried in: from before the school used this platform, or a joining student's
+    #: unpaid fees agreed with their previous school
+    BALANCE_FORWARD = "balance_forward"
 
 
 class InvoiceStatus(StrEnum):
@@ -163,6 +167,8 @@ class Invoice(AggregateRoot):
     voided_by: UUID | None = None
     voided_at: datetime | None = None
     void_reason: str | None = None
+    #: The payment schedule from an instalment plan; empty means all of it is due on ``due_on``.
+    instalments: list[Instalment] = field(default_factory=list)
     version: int = 0
 
     @classmethod
@@ -183,8 +189,16 @@ class Invoice(AggregateRoot):
         today: date,
         by: UUID,
         now: datetime,
+        extra_discounts: Sequence[tuple[str, int]] = (),
+        plan: InstalmentPlan | None = None,
+        term_start: date | None = None,
     ) -> Invoice:
-        """``today`` is the school's local date, so due dates follow the school's calendar."""
+        """``today`` is the school's local date, so due dates follow the school's calendar.
+
+        ``extra_discounts`` are school rules (family or staff discounts) as (description, basis
+        points of the subtotal), applied after scholarships. With a ``plan`` the total is split
+        into instalments dated from ``term_start`` and the invoice is due with the last one.
+        """
         if not lines:
             raise ValidationFailed(
                 "An invoice needs at least one item.", details={"field": "lines"}
@@ -215,6 +229,20 @@ class Invoice(AggregateRoot):
                 )
             )
             remaining = remaining - off
+        for description, basis_points in extra_discounts:
+            if remaining.is_zero:
+                break
+            off = subtotal.share(basis_points).min(remaining)
+            if not off.is_zero:
+                discounts.append(InvoiceDiscount(description=description, amount=off))
+                remaining = remaining - off
+        instalments = (
+            plan.schedule(remaining, term_start=term_start or today, today=today)
+            if plan is not None and not remaining.is_zero
+            else []
+        )
+        if instalments:
+            due_on = instalments[-1].due_on
         invoice = cls(
             id=new_id(),
             tenant_id=tenant_id,
@@ -231,6 +259,7 @@ class Invoice(AggregateRoot):
             due_on=due_on,
             issued_by=by,
             issued_at=now,
+            instalments=instalments,
         )
         if invoice.total.is_zero:  # fully covered by scholarships: nothing to collect
             invoice.status = InvoiceStatus.PAID
@@ -264,6 +293,14 @@ class Invoice(AggregateRoot):
         if self.status is InvoiceStatus.VOID:
             return Money.zero(self.currency)
         return self.total - self.amount_paid
+
+    def due_now(self, today: date) -> Money:
+        """What should be paid by ``today`` and isn't yet."""
+        if not self.is_open:
+            return Money.zero(self.currency)
+        if self.instalments:
+            return due_by(self.instalments, self.amount_paid, today).min(self.balance)
+        return self.balance if self.due_on <= today else Money.zero(self.currency)
 
     @property
     def is_open(self) -> bool:

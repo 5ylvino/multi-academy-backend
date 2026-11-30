@@ -33,8 +33,8 @@ class PaymentMethod(StrEnum):
     POS = "pos"
     CHEQUE = "cheque"
     ONLINE = "online"  # recorded by the gateway integration, never by hand
-    # credit brought forward from the old system at cutover, never by hand
-    OPENING_BALANCE = "opening_balance"
+    # credit carried in from before the school used this platform; never recorded by hand
+    CREDIT_FORWARD = "credit_forward"
 
 
 MANUAL_METHODS = frozenset(

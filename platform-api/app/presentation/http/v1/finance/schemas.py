@@ -104,6 +104,9 @@ class BillingRunRequest(ApiModel):
     term_id: UUID | None = Field(default=None, description="Defaults to the current term")
     class_ids: list[UUID] | None = Field(default=None, max_length=500)
     due_on: date | None = None
+    instalment_plan_id: UUID | None = Field(
+        default=None, description="Split each invoice by this plan; the due date follows it."
+    )
 
 
 class BillingRunResponse(ApiModel):
@@ -132,6 +135,13 @@ class DiscountModel(ApiModel):
     scholarship_id: UUID | None
 
 
+class InstalmentModel(ApiModel):
+    due_on: date
+    amount: MoneyModel
+    paid: MoneyModel
+    settled: bool
+
+
 class InvoiceResponse(ApiModel):
     id: UUID
     number: str
@@ -152,6 +162,9 @@ class InvoiceResponse(ApiModel):
     issued_at: datetime
     voided_at: datetime | None
     void_reason: str | None
+    instalments: list[InstalmentModel] = Field(
+        description="The payment schedule; empty when everything is due on due_on."
+    )
 
 
 class InvoicePage(ApiModel):
@@ -292,3 +305,45 @@ class ApproveProofRequest(ApiModel):
         default=None, gt=0, le=MAX_MINOR, description="Only if the bank shows a different amount"
     )
     note: str | None = Field(default=None, max_length=500)
+
+
+class BalanceForwardRequest(ApiModel):
+    student_id: UUID
+    amount_minor: int = Field(gt=0, le=10**13, description="In kobo (minor units).")
+    description: str = Field(min_length=3, max_length=120, examples=["Arrears from 2024/2025"])
+    due_on: date | None = None
+
+
+class PlanPartModel(ApiModel):
+    share_bp: int = Field(ge=1, le=10_000, description="Basis points of the invoice: 6000 = 60%.")
+    days_after_start: int = Field(ge=0, le=240, description="Days after the term starts.")
+
+
+class PlanRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=60, examples=["60/40 by mid-term"])
+    parts: list[PlanPartModel] = Field(min_length=2, max_length=6)
+
+
+class PlanUpdateRequest(ApiModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    parts: list[PlanPartModel] | None = Field(default=None, min_length=2, max_length=6)
+    active: bool | None = None
+
+
+class PlanResponse(ApiModel):
+    id: UUID
+    name: str
+    parts: list[PlanPartModel]
+    active: bool
+
+
+class DiscountRulesModel(ApiModel):
+    second_child_bp: int = Field(ge=0, le=5_000, description="Off the second child's term fees.")
+    third_child_bp: int = Field(ge=0, le=5_000, description="Off the third and later children's.")
+    staff_child_bp: int = Field(ge=0, le=5_000, description="Off a staff member's child's.")
+
+
+class DiscountRulesRequest(ApiModel):
+    second_child_bp: int | None = Field(default=None, ge=0, le=5_000)
+    third_child_bp: int | None = Field(default=None, ge=0, le=5_000)
+    staff_child_bp: int | None = Field(default=None, ge=0, le=5_000)

@@ -82,7 +82,10 @@ importer updated to map into it.
    needs those earlier terms for the cumulative average, and the importer is reworked there.
 4. **R4 Attendance** (done): morning and afternoon sessions, thresholds as settings, absence
    alerts. The insights rules adopt the school's threshold in R7.
-5. **R5 Finance**: fee schedules, instalment plans, late fees, discounts, balance forward.
+5. **R5 Finance** (done): instalment plans applied by the billing run, family and staff-child
+   discounts as school rules, balance brought forward as its own invoice kind. Fee schedules are
+   the per-level, per-term fee items from R1. Late fees are deferred: they need a product decision
+   (flat or percentage, grace days, waivers) and a scheduled job, and are not built yet.
 6. **R6 Admission numbers, privacy and consent**: admission-number pattern, NDPA consent for the AI
    tutor, retention settings.
 7. **R7 External examinations** and insights on the new signals.

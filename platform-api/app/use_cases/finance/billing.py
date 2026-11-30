@@ -14,8 +14,10 @@ from app.domain.finance.billing import (
     Scholarship,
 )
 from app.domain.finance.catalog import FeeItem
-from app.domain.identity.roles import Realm
+from app.domain.finance.plans import family_discounts, progress
+from app.domain.identity.roles import Realm, SchoolRole
 from app.domain.shared.errors import NotFound, PermissionDenied, ValidationFailed
+from app.domain.shared.money import Money
 from app.domain.shared.value_objects import Page
 from app.use_cases.academics.sections import ensure_student_in_scope, scope_of, visible_students
 from app.use_cases.finance.common import (
@@ -43,6 +45,7 @@ from app.use_cases.shared.principal import Principal
 #: One run bills one term for at most this many students. Larger schools run it per class.
 MAX_RUN_STUDENTS = 3000
 INVOICE_SERIES = "invoice"
+FAMILY_ROLES = frozenset({SchoolRole.PARENT.value, SchoolRole.STUDENT.value})
 
 
 def invoice_number(value: int, year: int) -> str:
@@ -61,6 +64,14 @@ class DiscountView:
     description: str
     amount: MoneyView
     scholarship_id: UUID | None
+
+
+@dataclass(frozen=True, slots=True)
+class InstalmentView:
+    due_on: date
+    amount: MoneyView
+    paid: MoneyView
+    settled: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +95,7 @@ class InvoiceView:
     issued_at: datetime
     voided_at: datetime | None
     void_reason: str | None
+    instalments: list[InstalmentView]
 
     @classmethod
     def of(cls, i: Invoice) -> InvoiceView:
@@ -110,6 +122,15 @@ class InvoiceView:
             issued_at=i.issued_at,
             voided_at=i.voided_at,
             void_reason=i.void_reason,
+            instalments=[
+                InstalmentView(
+                    due_on=p.due_on,
+                    amount=MoneyView.of(p.amount),
+                    paid=MoneyView.of(p.paid),
+                    settled=p.settled,
+                )
+                for p in progress(i.instalments, i.amount_paid)
+            ],
         )
 
 
@@ -143,11 +164,13 @@ class Billing:
         term_id: UUID | None,
         class_ids: list[UUID] | None,
         due_on: date | None,
+        instalment_plan_id: UUID | None = None,
     ) -> BillingRunResult:
         """Bill every enrolled student for the term's mandatory fees.
 
         Safe to repeat: students who already have a live invoice for the term are skipped, so a
-        second run after new enrolments bills only the newcomers.
+        second run after new enrolments bills only the newcomers. Family and staff-child
+        discounts follow the school's rules; an instalment plan splits each invoice into parts.
         """
         actor.require_realm(Realm.SCHOOL)
         actor.require("invoices:create")
@@ -192,6 +215,15 @@ class Billing:
             ):
                 scholarships.setdefault(s.student_id, []).append(s)
             billed = await uow.finance.students_billed_for_term(term.id)
+            plan = None
+            if instalment_plan_id is not None:
+                plan = await uow.finance.get_plan(instalment_plan_id)
+                if plan is None or not plan.active:
+                    raise ValidationFailed(
+                        "Pick one of the school's instalment plans.",
+                        details={"field": "instalment_plan_id"},
+                    )
+            discounts = await self._family_discounts(uow, term.session_id)
 
             enrolments = []
             for class_id in classes:
@@ -236,6 +268,11 @@ class Billing:
                         today=today,
                         by=actor.user_id,
                         now=now,
+                        extra_discounts=[discounts[enrolment.student_id]]
+                        if enrolment.student_id in discounts
+                        else [],
+                        plan=plan,
+                        term_start=term.starts_on,
                     )
                 )
             total_minor = 0
@@ -263,6 +300,7 @@ class Billing:
                         "already_billed": already,
                         "total_minor": total_minor,
                         "class_ids": [str(c) for c in classes],
+                        "instalment_plan": plan.name if plan else None,
                     },
                 )
             )
@@ -274,6 +312,97 @@ class Billing:
             nothing_to_bill=nothing,
             total_billed=MoneyView(total_minor, settings.currency),
         )
+
+    @staticmethod
+    async def _family_discounts(uow: UnitOfWork, session_id: UUID) -> dict[UUID, tuple[str, int]]:
+        """Family and staff-child discounts for every student enrolled this session, worked out
+        across the whole school so a family's order never depends on which classes are billed."""
+        rules = await uow.finance.discount_rules()
+        if not rules.any:
+            return {}
+        order = {level.code: level.ordinal for level in await uow.sections.grade_levels()}
+        seniority: dict[UUID, int] = {}
+        for cls in await uow.academics.list_classes(level=None, include_inactive=False):
+            for e in await uow.academics.roster(cls.id, session_id):
+                seniority[e.student_id] = order.get(cls.grade_level, 0)
+        links = await uow.guardians.guardians_of_many(set(seniority))
+        adults = {a for group in links.values() for a in group}
+        staff = {
+            u.id
+            for u in [await uow.users.get(a) for a in adults]
+            if u is not None and u.roles - FAMILY_ROLES
+        }
+        return family_discounts(
+            rules,
+            guardians={s: links.get(s, set()) for s in seniority},
+            seniority=seniority,
+            staff_children={s for s, group in links.items() if group & staff},
+        )
+
+    async def create_balance_forward(
+        self,
+        actor: Principal,
+        *,
+        student_id: UUID,
+        amount_minor: int,
+        description: str,
+        due_on: date | None,
+    ) -> InvoiceView:
+        """Arrears carried in for a student: fees agreed as owed from before, for example a
+        transfer student's unpaid balance, or what a student owed before the school moved here.
+        Posted against balances forward, not this year's fee income."""
+        actor.require_realm(Realm.SCHOOL)
+        actor.require("fees:manage")
+        tenant_id = actor.school_tenant_id
+        today = await self._today(tenant_id)
+        now = self._clock.now()
+        text = " ".join(description.split())
+        if not 3 <= len(text) <= 120:
+            raise ValidationFailed(
+                "Say what the balance is for (3-120 characters).", details={"field": "description"}
+            )
+        async with self._uow_factory(Scope.tenant(tenant_id)) as uow:
+            await require_student(uow, tenant_id, student_id)
+            await ensure_student_in_scope(uow, actor, student_id)
+            settings = await load_settings(uow, tenant_id)
+            amount = Money.positive(amount_minor, settings.currency, field="amount_minor")
+            invoice = Invoice.issue(
+                tenant_id=tenant_id,
+                number=await self._number(uow, today),
+                kind=InvoiceKind.BALANCE_FORWARD,
+                student_id=student_id,
+                class_id=None,
+                session_id=None,
+                term_id=None,
+                currency=settings.currency,
+                lines=[InvoiceLine(description=text, amount=amount)],
+                scholarships=[],
+                due_on=due_date(settings, today, due_on),
+                today=today,
+                by=actor.user_id,
+                now=now,
+            )
+            await uow.finance.lock_student(student_id)
+            await uow.finance.add_invoices([invoice])
+            uow.track(invoice)
+            await post_invoice_issued(uow, invoice, by=actor.user_id, now=now)
+            await settle(uow, tenant_id=tenant_id, student_id=student_id, by=actor.user_id, now=now)
+            fresh = await uow.finance.get_invoice(invoice.id)
+            uow.audit(
+                audit.by(
+                    actor,
+                    "finance.balance_forward_added",
+                    target_type="invoice",
+                    target_id=invoice.id,
+                    number=invoice.number,
+                    student_id=str(student_id),
+                    amount_minor=amount.amount_minor,
+                    currency=amount.currency,
+                    description=text,
+                )
+            )
+            await uow.commit()
+        return InvoiceView.of(fresh or invoice)
 
     async def create_invoice(
         self,

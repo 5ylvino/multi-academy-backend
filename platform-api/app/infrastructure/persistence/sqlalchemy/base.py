@@ -61,6 +61,8 @@ TENANT_SCOPED_TABLES: tuple[str, ...] = (
     "attendance_student_marks",
     "attendance_staff_check_ins",
     "attendance_register_settings",
+    "finance_instalment_plans",
+    "finance_discount_rules",
     "finance_settings",
     "finance_counters",
     "finance_fee_items",

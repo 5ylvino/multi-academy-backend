@@ -65,6 +65,7 @@ from app.use_cases.finance.billing import Billing
 from app.use_cases.finance.catalog import FinanceCatalog
 from app.use_cases.finance.online import OnlinePayments
 from app.use_cases.finance.payments import Payments
+from app.use_cases.finance.plans import FeePlans
 from app.use_cases.finance.proofs import PaymentProofs
 from app.use_cases.finance.spending import Spending
 from app.use_cases.finance.statements import Statements
@@ -189,6 +190,7 @@ class UseCases:
     grade_levels: GradeLevels
     subject_choices: SubjectChoices
     conduct: Conduct
+    fee_plans: FeePlans
     verify_mfa: VerifyMfaSignIn
     start_mfa_enrolment: StartMfaEnrolment
     confirm_mfa_enrolment: ConfirmMfaEnrolment
@@ -595,6 +597,7 @@ def build_container(
         grade_levels=GradeLevels(uow_factory=uow, clock=clock),
         subject_choices=SubjectChoices(uow_factory=uow, clock=clock),
         conduct=Conduct(uow_factory=uow, clock=clock),
+        fee_plans=FeePlans(uow_factory=uow, clock=clock),
         verify_mfa=mfa_use_case(VerifyMfaSignIn),
         start_mfa_enrolment=mfa_use_case(StartMfaEnrolment),
         confirm_mfa_enrolment=mfa_use_case(ConfirmMfaEnrolment),

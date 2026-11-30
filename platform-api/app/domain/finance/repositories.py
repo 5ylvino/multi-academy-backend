@@ -11,6 +11,7 @@ from app.domain.finance.catalog import FeeItem, FinanceSettings
 from app.domain.finance.ledger import Account, JournalEntry, StudentBalance
 from app.domain.finance.online import Checkout, GatewayAccount, GatewayProvider
 from app.domain.finance.payments import Allocation, Payment, Refund, RefundStatus
+from app.domain.finance.plans import DiscountRules, InstalmentPlan
 from app.domain.finance.proofs import PaymentProof, ProofStatus
 from app.domain.finance.spending import Budget, Expense, ExpenseCategory, ExpenseStatus
 from app.domain.shared.value_objects import Page
@@ -159,6 +160,22 @@ class FinanceRepository(Protocol):
     async def trial_balance(self) -> dict[tuple[Account, str], int]:
         """Sum of each account per currency. Always sums to zero per currency."""
         ...
+
+    # ---- instalment plans and family discounts ------------------------------------------------
+
+    async def list_plans(self, *, include_inactive: bool) -> list[InstalmentPlan]: ...
+
+    async def get_plan(self, plan_id: UUID) -> InstalmentPlan | None: ...
+
+    async def plan_name_taken(self, name: str, *, other_than: UUID | None) -> bool: ...
+
+    async def save_plan(self, plan: InstalmentPlan) -> None:
+        """Insert or update."""
+        ...
+
+    async def discount_rules(self) -> DiscountRules: ...
+
+    async def save_discount_rules(self, rules: DiscountRules) -> None: ...
 
 
 class OnlinePaymentRepository(Protocol):

@@ -328,11 +328,11 @@ async def test_a_school_comes_over_from_the_old_system(
     assert trial["balanced"] is True
     accounts = {r["account"]: r["balance_minor"] for r in trial["rows"]}
     assert accounts.get("fee_income", 0) == 0  # not this year's income
-    assert accounts["opening_balances"] == -5_000_000
+    assert accounts["balances_forward"] == -5_000_000
     (opening,) = (
         await client.get(f"/api/v1/finance/invoices?student_id={ada_id}", headers=h)
     ).json()["items"]
-    assert (opening["kind"], opening["status"]) == ("opening", "issued")
+    assert (opening["kind"], opening["status"]) == ("balance_forward", "issued")
     voided = await client.post(
         f"/api/v1/finance/invoices/{opening['id']}/void",
         headers=h,
@@ -342,7 +342,7 @@ async def test_a_school_comes_over_from_the_old_system(
     trial = (await client.get("/api/v1/finance/ledger/trial-balance", headers=h)).json()
     accounts = {r["account"]: r["balance_minor"] for r in trial["rows"]}
     assert accounts.get("fee_income", 0) == 0  # a void goes back where it came from
-    assert accounts["opening_balances"] == 500_000
+    assert accounts["balances_forward"] == 500_000
 
     # Running it again brings nothing new over.
     again = await _run(container, old_school, commit=True)

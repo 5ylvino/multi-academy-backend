@@ -190,6 +190,10 @@ ACTIONS: MappingProxyType[str, ActionInfo] = MappingProxyType(
         # Attendance
         "attendance.register_submitted": ActionInfo("Took the class register", _T),
         "attendance.register_settings_changed": ActionInfo("Changed the register settings", _A),
+        "finance.instalment_plan_added": ActionInfo("Added an instalment plan", _F),
+        "finance.instalment_plan_changed": ActionInfo("Changed an instalment plan", _F),
+        "finance.discount_rules_changed": ActionInfo("Changed the family discounts", _F),
+        "finance.balance_forward_added": ActionInfo("Added a balance brought forward", _F),
         "attendance.mark_corrected": ActionInfo("Corrected an attendance mark", _T),
         "attendance.settings_updated": ActionInfo("Changed staff check-in settings", _T),
         "attendance.kiosk_code_created": ActionInfo("Set up the staff check-in screen", _T),

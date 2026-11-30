@@ -31,7 +31,7 @@ _METHODS = {
     "pos": "Card (POS)",
     "cheque": "Cheque",
     "online": "Online",
-    "opening_balance": "Brought forward",
+    "credit_forward": "Brought forward",
 }
 
 

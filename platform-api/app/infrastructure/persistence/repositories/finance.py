@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -31,6 +31,7 @@ from app.domain.finance.payments import (
     Refund,
     RefundStatus,
 )
+from app.domain.finance.plans import DiscountRules, Instalment, InstalmentPlan, PlanPart
 from app.domain.finance.proofs import (
     PaymentProof,
     ProofFile,
@@ -44,9 +45,11 @@ from app.domain.shared.money import Money
 from app.domain.shared.value_objects import Page
 from app.infrastructure.persistence.models.finance import (
     AllocationRow,
+    DiscountRulesRow,
     FeeItemRow,
     FinanceCounterRow,
     FinanceSettingsRow,
+    InstalmentPlanRow,
     InvoiceRow,
     JournalEntryRow,
     JournalLineRow,
@@ -144,7 +147,27 @@ def _invoice(r: InvoiceRow) -> Invoice:
         voided_by=r.voided_by,
         voided_at=r.voided_at,
         void_reason=r.void_reason,
+        instalments=[
+            Instalment(
+                due_on=date.fromisoformat(x["due_on"]), amount=Money(int(x["amount_minor"]), cur)
+            )
+            for x in r.instalments
+        ],
         version=r.version,
+    )
+
+
+def _plan(r: InstalmentPlanRow) -> InstalmentPlan:
+    return InstalmentPlan(
+        id=r.id,
+        tenant_id=r.tenant_id,
+        name=r.name,
+        parts=tuple(
+            PlanPart(share_bp=int(x["share_bp"]), days_after_start=int(x["days_after_start"]))
+            for x in r.parts
+        ),
+        active=r.active,
+        created_at=r.created_at,
     )
 
 
@@ -454,6 +477,10 @@ class SqlFinanceRepository:
                 "due_on": i.due_on,
                 "issued_by": i.issued_by,
                 "issued_at": i.issued_at,
+                "instalments": [
+                    {"due_on": x.due_on.isoformat(), "amount_minor": x.amount.amount_minor}
+                    for x in i.instalments
+                ],
                 "version": 1,
             }
             for i in invoices
@@ -979,3 +1006,62 @@ class SqlFinanceRepository:
             .group_by(JournalLineRow.account, JournalLineRow.currency)
         )
         return {(Account(str(a)), str(c)): int(v) for a, c, v in rows.all()}
+
+    # ---- instalment plans and family discounts ------------------------------------------------
+
+    async def list_plans(self, *, include_inactive: bool) -> list[InstalmentPlan]:
+        stmt = select(InstalmentPlanRow).where(InstalmentPlanRow.tenant_id == self._tid)
+        if not include_inactive:
+            stmt = stmt.where(InstalmentPlanRow.active)
+        return [_plan(r) for r in await self._s.scalars(stmt.order_by(InstalmentPlanRow.name))]
+
+    async def get_plan(self, plan_id: UUID) -> InstalmentPlan | None:
+        row = await self._s.get(InstalmentPlanRow, (self._tid, plan_id))
+        return _plan(row) if row else None
+
+    async def plan_name_taken(self, name: str, *, other_than: UUID | None) -> bool:
+        return bool(
+            await self._s.scalar(
+                select(
+                    exists().where(
+                        InstalmentPlanRow.tenant_id == self._tid,
+                        func.lower(InstalmentPlanRow.name) == name.lower(),
+                        *([InstalmentPlanRow.id != other_than] if other_than else []),
+                    )
+                )
+            )
+        )
+
+    async def save_plan(self, plan: InstalmentPlan) -> None:
+        values = {
+            "name": plan.name,
+            "parts": [
+                {"share_bp": p.share_bp, "days_after_start": p.days_after_start} for p in plan.parts
+            ],
+            "active": plan.active,
+        }
+        stmt = pg_insert(InstalmentPlanRow).values(
+            tenant_id=plan.tenant_id, id=plan.id, created_at=plan.created_at, **values
+        )
+        await self._s.execute(
+            stmt.on_conflict_do_update(index_elements=["tenant_id", "id"], set_=values)
+        )
+
+    async def discount_rules(self) -> DiscountRules:
+        row = await self._s.get(DiscountRulesRow, self._tid)
+        if row is None:
+            return DiscountRules()
+        return DiscountRules(
+            second_child_bp=row.second_child_bp,
+            third_child_bp=row.third_child_bp,
+            staff_child_bp=row.staff_child_bp,
+        )
+
+    async def save_discount_rules(self, rules: DiscountRules) -> None:
+        values = {
+            "second_child_bp": rules.second_child_bp,
+            "third_child_bp": rules.third_child_bp,
+            "staff_child_bp": rules.staff_child_bp,
+        }
+        stmt = pg_insert(DiscountRulesRow).values(tenant_id=self._tid, **values)
+        await self._s.execute(stmt.on_conflict_do_update(index_elements=["tenant_id"], set_=values))

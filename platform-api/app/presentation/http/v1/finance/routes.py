@@ -14,9 +14,12 @@ from app.presentation.http.dependencies.auth import SchoolPrincipal
 from app.presentation.http.dependencies.context import UseCasesDep
 from app.presentation.http.v1.finance.schemas import (
     ApproveProofRequest,
+    BalanceForwardRequest,
     BillingRunRequest,
     BillingRunResponse,
     DecisionRequest,
+    DiscountRulesModel,
+    DiscountRulesRequest,
     FeeItemRequest,
     FeeItemResponse,
     InvoicePage,
@@ -25,6 +28,9 @@ from app.presentation.http.v1.finance.schemas import (
     PaymentPage,
     PaymentRequest,
     PaymentResponse,
+    PlanRequest,
+    PlanResponse,
+    PlanUpdateRequest,
     ProofPage,
     ProofResponse,
     ReasonRequest,
@@ -188,9 +194,83 @@ async def billing_run(
     body: BillingRunRequest, principal: SchoolPrincipal, uc: UseCasesDep
 ) -> BillingRunResponse:
     result = await uc.billing.billing_run(
-        principal, term_id=body.term_id, class_ids=body.class_ids, due_on=body.due_on
+        principal,
+        term_id=body.term_id,
+        class_ids=body.class_ids,
+        due_on=body.due_on,
+        instalment_plan_id=body.instalment_plan_id,
     )
     return BillingRunResponse.model_validate(result)
+
+
+@router.post(
+    "/invoices/balance-forward",
+    response_model=InvoiceResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def balance_forward(
+    body: BalanceForwardRequest, principal: SchoolPrincipal, uc: UseCasesDep
+) -> InvoiceResponse:
+    view = await uc.billing.create_balance_forward(
+        principal,
+        student_id=body.student_id,
+        amount_minor=body.amount_minor,
+        description=body.description,
+        due_on=body.due_on,
+    )
+    return InvoiceResponse.model_validate(view)
+
+
+@router.get("/instalment-plans", response_model=list[PlanResponse])
+async def list_plans(
+    principal: SchoolPrincipal,
+    uc: UseCasesDep,
+    include_retired: Annotated[bool, Query()] = False,
+) -> list[PlanResponse]:
+    views = await uc.fee_plans.plans(principal, include_retired=include_retired)
+    return [PlanResponse.model_validate(v) for v in views]
+
+
+@router.post("/instalment-plans", response_model=PlanResponse, status_code=status.HTTP_201_CREATED)
+async def add_plan(body: PlanRequest, principal: SchoolPrincipal, uc: UseCasesDep) -> PlanResponse:
+    view = await uc.fee_plans.add_plan(
+        principal, name=body.name, parts=[(p.share_bp, p.days_after_start) for p in body.parts]
+    )
+    return PlanResponse.model_validate(view)
+
+
+@router.patch("/instalment-plans/{plan_id}", response_model=PlanResponse)
+async def update_plan(
+    plan_id: UUID, body: PlanUpdateRequest, principal: SchoolPrincipal, uc: UseCasesDep
+) -> PlanResponse:
+    view = await uc.fee_plans.update_plan(
+        principal,
+        plan_id,
+        name=body.name,
+        parts=None
+        if body.parts is None
+        else [(p.share_bp, p.days_after_start) for p in body.parts],
+        active=body.active,
+    )
+    return PlanResponse.model_validate(view)
+
+
+@router.get("/discount-rules", response_model=DiscountRulesModel)
+async def get_discount_rules(principal: SchoolPrincipal, uc: UseCasesDep) -> DiscountRulesModel:
+    return DiscountRulesModel.model_validate(await uc.fee_plans.discount_rules(principal))
+
+
+@router.patch("/discount-rules", response_model=DiscountRulesModel)
+async def set_discount_rules(
+    body: DiscountRulesRequest, principal: SchoolPrincipal, uc: UseCasesDep
+) -> DiscountRulesModel:
+    view = await uc.fee_plans.set_discount_rules(
+        principal,
+        second_child_bp=body.second_child_bp,
+        third_child_bp=body.third_child_bp,
+        staff_child_bp=body.staff_child_bp,
+    )
+    return DiscountRulesModel.model_validate(view)
 
 
 @router.post("/invoices", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)

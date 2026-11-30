@@ -226,6 +226,17 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
   an ordinary payment. The same bank reference or the same file can't be claimed twice. Files are
   private, served only as downloads, and checked against their stored SHA-256.
 - Parents see and pay only for children the school has linked to them.
+- Instalment plans (`/finance/instalment-plans`): 2 to 6 parts that add up to 100%, each due a
+  set number of days after the term starts (for example 60% at resumption, 40% by mid-term). A
+  billing run with `instalment_plan_id` gives each invoice its schedule; the invoice is due on the
+  last part, payments settle the parts in order, and each part shows what is paid. Plans are
+  retired, not deleted.
+- Family discounts (`/finance/discount-rules`): second child, third and later children, and staff
+  children, each 0% to 50%. A family is the students who share a guardian; the most senior child
+  (by level) pays in full. A child gets the better of the family and staff discounts, and
+  scholarships still apply on top.
+- Balance brought forward (`POST /finance/invoices/balance-forward`): arrears from before the
+  school used this system, as their own invoice kind. Late fees are not built yet.
 
 ## Budgets and expenses
 

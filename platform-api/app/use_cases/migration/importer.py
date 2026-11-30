@@ -842,9 +842,9 @@ class LegacyImporter:
         self, uow: UnitOfWork, source: LegacySource, st: _State, rep: KindReport
     ) -> None:
         """Each student's balance at cutover, brought forward: what they owe becomes one open
-        invoice, money held for them becomes credit. Both post against opening balances, not
+        invoice, money held for them becomes credit. Both post against balances forward, not
         this year's income or cash, and nobody is notified."""
-        known = await uow.legacy_ids.known("opening_balance")
+        known = await uow.legacy_ids.known("balance_forward")
         settings = await load_settings(uow, st.tenant_id)
         currency = settings.currency
         today = st.now.date()
@@ -882,7 +882,7 @@ class LegacyImporter:
                     number=invoice_number(
                         await uow.finance.next_number(INVOICE_SERIES), today.year
                     ),
-                    kind=InvoiceKind.OPENING,
+                    kind=InvoiceKind.BALANCE_FORWARD,
                     student_id=student.id,
                     class_id=class_id,
                     session_id=term.session_id if term else None,
@@ -912,7 +912,7 @@ class LegacyImporter:
                     ),
                     student_id=student.id,
                     amount=Money.positive(-net, currency),
-                    method=PaymentMethod.OPENING_BALANCE,
+                    method=PaymentMethod.CREDIT_FORWARD,
                     reference="Brought forward from the previous system",
                     received_on=today,
                     by=st.owner_id,
@@ -926,7 +926,7 @@ class LegacyImporter:
                 uow, tenant_id=st.tenant_id, student_id=student.id, by=st.owner_id, now=st.now
             )
             rep.imported += 1
-        await uow.legacy_ids.remember("opening_balance", added, st.now)
+        await uow.legacy_ids.remember("balance_forward", added, st.now)
         if added:
             rep.note(
                 f"Brought forward: {Money(owed_total, currency)} owed and "

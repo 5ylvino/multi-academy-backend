@@ -638,6 +638,19 @@ class SqlGuardianRepository:
         )
         return [_link(r) for r in rows]
 
+    async def guardians_of_many(self, student_ids: set[UUID]) -> dict[UUID, set[UUID]]:
+        if not student_ids:
+            return {}
+        rows = await self._s.execute(
+            select(GuardianLinkRow.student_id, GuardianLinkRow.parent_id).where(
+                GuardianLinkRow.tenant_id == self._tid, GuardianLinkRow.student_id.in_(student_ids)
+            )
+        )
+        found: dict[UUID, set[UUID]] = {}
+        for student_id, parent_id in rows.all():
+            found.setdefault(student_id, set()).add(parent_id)
+        return found
+
     async def children_of(self, parent_id: UUID) -> list[GuardianLink]:
         rows = await self._s.scalars(
             select(GuardianLinkRow)
