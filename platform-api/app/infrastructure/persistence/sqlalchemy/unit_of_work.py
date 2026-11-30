@@ -61,6 +61,10 @@ from app.infrastructure.persistence.repositories.tenancy import (
     SqlTenantRepository,
 )
 from app.infrastructure.persistence.repositories.transport import SqlTransportRepository
+from app.infrastructure.persistence.repositories.tutoring import (
+    SqlTutoringRepository,
+    SqlVideoGuideRepository,
+)
 from app.use_cases.shared.ports import AuditEntry, Scope
 
 
@@ -128,6 +132,8 @@ class SqlAlchemyUnitOfWork:
         self.cbt = SqlCbtRepository(s, self._scope)
         self.planning = SqlPlanningRepository(s, self._scope)
         self.library = SqlLibraryRepository(s, self._scope)
+        self.tutoring = SqlTutoringRepository(s, self._scope)
+        self.video_guides = SqlVideoGuideRepository(s)
         self.consent = SqlConsentRepository(s, self._scope)
         return self
 

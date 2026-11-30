@@ -65,6 +65,7 @@ class SectionFeature(StrEnum):
     TRANSPORT = "transport"
     BOARDING = "boarding"
     CBT = "cbt"
+    AI_TUTOR = "ai_tutor"
 
 
 FEATURE_NAMES = {
@@ -76,14 +77,19 @@ FEATURE_NAMES = {
     SectionFeature.TRANSPORT: "Transport",
     SectionFeature.BOARDING: "Boarding",
     SectionFeature.CBT: "Computer-based tests",
+    SectionFeature.AI_TUTOR: "AI tutor",
 }
 
 
 def default_features(levels: Iterable[SchoolLevelCode]) -> frozenset[SectionFeature]:
-    """Everything on, except boarding, which starts on only where there is secondary."""
+    """Everything on, except boarding, which starts on only where there is secondary, and the AI
+    tutor, which starts off in a nursery-only section."""
+    chosen = set(levels)
     features = set(SectionFeature)
-    if SchoolLevelCode.SECONDARY not in set(levels):
+    if SchoolLevelCode.SECONDARY not in chosen:
         features.discard(SectionFeature.BOARDING)
+    if chosen <= {SchoolLevelCode.NURSERY}:
+        features.discard(SectionFeature.AI_TUTOR)
     return frozenset(features)
 
 

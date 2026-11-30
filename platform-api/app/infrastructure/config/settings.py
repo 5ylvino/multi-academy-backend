@@ -129,6 +129,23 @@ class Settings(BaseSettings):
         ),
     )
 
+    # The AI tutor. "anthropic" uses Claude through the official SDK; "none" leaves the tutor
+    # off (its routes answer 502 provider_unavailable) while the rest of the app runs.
+    ai_tutor_provider: str = "none"  # "none" | "anthropic"
+    anthropic_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MASMS_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"),
+    )
+    ai_tutor_model: str = "claude-opus-5-5"
+    #: Thinking depth: "low" | "medium" | "high". Tutoring chat does well at medium.
+    ai_tutor_effort: str = "medium"
+    ai_tutor_timeout_seconds: float = Field(default=60.0, ge=5, le=300)
+    # Video search for the tutor's picks. "youtube" uses the YouTube Data API v3.
+    video_search_provider: str = "none"  # "none" | "youtube"
+    youtube_api_key: SecretStr | None = None
+    #: Where the videos are watched, for relevance (ISO 3166-1 alpha-2).
+    video_region: str = "NG"
+
     metrics_enabled: bool = True
     docs_enabled: bool = True
 
@@ -150,6 +167,20 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment in {Environment.PRODUCTION, Environment.STAGING}
+
+    @model_validator(mode="after")
+    def _ai_providers(self) -> Settings:
+        if self.ai_tutor_provider not in {"none", "anthropic"}:
+            raise ValueError("MASMS_AI_TUTOR_PROVIDER must be none or anthropic")
+        if self.ai_tutor_provider == "anthropic" and self.anthropic_api_key is None:
+            raise ValueError("MASMS_ANTHROPIC_API_KEY is required for the anthropic tutor")
+        if self.ai_tutor_effort not in {"low", "medium", "high"}:
+            raise ValueError("MASMS_AI_TUTOR_EFFORT must be low, medium or high")
+        if self.video_search_provider not in {"none", "youtube"}:
+            raise ValueError("MASMS_VIDEO_SEARCH_PROVIDER must be none or youtube")
+        if self.video_search_provider == "youtube" and self.youtube_api_key is None:
+            raise ValueError("MASMS_YOUTUBE_API_KEY is required for YouTube search")
+        return self
 
     @model_validator(mode="after")
     def _production_guards(self) -> Settings:

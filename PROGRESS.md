@@ -4,7 +4,7 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 30 Nov 2026 (hardening: console schema and database role). Next: Phase 4 (tutoring and the AI tutor).
+Last updated: 30 Nov 2026 (AI tutor, Phase 4a). Next: Phase 4b (teacher tutors and recommendations).
 
 ---
 
@@ -43,6 +43,7 @@ The old services stay in the repo and keep running until each frontend has switc
 | Tooling | uv, ruff (lint + format), mypy --strict, import-linter, pytest + httpx |
 | Packaging | One Docker image, several process roles (`api`, `worker`, `migrate`) |
 | CI | GitHub Actions, `.github/workflows/ci.yml`, job "Platform API (lint, types, layers, tests)" |
+| AI | Claude (`claude-opus-5-5`) through the official `anthropic` SDK behind a `TutorModel` port; YouTube Data API behind `VideoSearch` |
 | Frontends (later) | Next.js 16, one repo with `school/` and `managerial-platform/` sharing no code |
 | Hosting | **Not decided.** The owner decides during Phase 5. Keep everything container-based and provider-neutral |
 
@@ -84,6 +85,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `e6afd4f` | School library: catalogue with ISBN check digits, copies with automatic or school barcodes (accession codes), lending by scanning with per-school loan period and limits for students and staff, no borrowing while a book is overdue, renewals (twice, borrowers may renew their own), returns, lost and withdrawn copies, a librarian's overdue list, borrowers' and parents' loan views, weekly overdue reminders to the student and parents from the worker; new `library:manage` and `library:read` permissions |
 | `a72c291` | Consent slips: leaders draft slips (trip, event, medical, media, other) for classes of one level in their section and send them, which fixes one reply per current student and tells the parents; parents agree or decline for their own child with a note and may change it until the reply-by time; students see theirs; leaders see every answer and class teachers their class's; reminders to parents who haven't answered (once a day); close and cancel (parents told); every answer and change audited |
 | `6ed5c10` | Hardening: owner-console tables (`platform_users`, `platform_mfa_factors`) moved to their own `console` schema; a separate `masms_console` database role is the only one that can lift school isolation (the app role is refused even with the bypass setting); the audit trail shows staff names to schools through a narrow view; production refuses to start without a distinct console database URL |
+| (this commit) | AI tutor (Phase 4a): students, and parents for their child, study a topic from their class's subjects with Claude (explain, practise or exam prep); practice questions marked by the server move a mastery score per topic and feed weak areas back into the tutor; every session comes with two to five YouTube lessons in watching order with how-to-use notes (chosen only from real search results, shared across schools for 30 days); daily allowance per learner set by the school; usage and tokens per school; teachers see their students' progress; plan flag `ai.tutor` plus a per-section "AI tutor" feature |
 | `a1761ee` | Account security: two-step verification for school users (required for director, school admin, bursar and IT admin at sign-in, email verification and invite acceptance; optional for everyone else; reset by an admin), forgotten-password links for both realms (single use, 30 minutes, newest only, no account probing), change password, signed-in devices with sign-out of one or all others, revoked sessions refused at once through a Redis deny list, and school account care (change name, roles, capabilities and sections, close and reopen accounts, resend invites); role changes sign the person out |
 | `d8b160c` | Sections: the staff check-in register and the list of sent announcements show section leaders only their own section |
 | `e2017b6` | School sections: nursery, primary and secondary as sections chosen at sign-up (nursery with primary or apart, or any grouping), each level in exactly one section (DB key), heads and staff assigned to sections with role fit checks, everyone outside the whole-school leaders sees and acts only in their own sections (classes, subjects, enrolment, rosters, people lists, attendance, gradebook, results, announcements, fees, clinic, gate, transport, boarding), the owner chooses per role whether service staff work per section, features switched on or off per section, re-arranging sections moves staff and no data, bootstrap carries sections; backfill for existing schools |
@@ -100,7 +102,7 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | `39f1562` | Platform billing: plan prices (base + per student, per term by default), a subscription per school, invoices issued a week ahead, reminders, 14-day grace then suspension, payment (platform Paystack account, recorded bank transfer, or waiver) reinstates only billing suspensions; emailed pay link that works while suspended; console list/record/void/change plan/run; worker every 15 minutes |
 | `5f285a9` | Audit trail: every change recorded with who, what, field changes, request id, IP and device; append-only and RLS-protected; search, CSV export and plain-English labels for school leaders and owner staff; tests that fail when a new use case forgets to audit |
 
-**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0027`:
+**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0028`:
 
 1. `0001` foundation, identity, tenancy, platform
 2. `0002` school users, invites, academics
@@ -146,8 +148,11 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 26. `0026` consent slips and replies (RLS; one reply per student per slip; no deletes)
 27. `0027` `console` schema for owner-console tables; `masms_rls_bypass()` honours the bypass only
     for members of `masms_console` (or the owner); `platform_staff_names` view for the app role
+28. `0028` AI tutor (settings, sessions, append-only turns, practice questions, mastery, daily
+    usage; RLS) and shared video guides (no RLS, no personal data); `ai_tutor` section feature for
+    primary and secondary; `ai.tutor` flag, off by default
 
-**Quality at last run:** 597 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 640 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -162,8 +167,12 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
    computer-based tests, timetables, the school calendar, lesson notes, end-of-session promotion,
    the library and consent slips.
 2. **Hardening pass is done:** console tables in their own schema and database role.
-3. **Phase 4** (growth): tutoring, intelligence (AI). AI tutor requirements from the owner
-   (27 Nov 2026), see section 8.
+3. **Phase 4** (growth). AI tutor requirements from the owner (27 Nov 2026), see section 8.
+   - 4a **done**: the AI tutor (sessions, practice and mastery, video picks, allowances).
+   - 4b next: teachers as tutors, bookings, and recommending teachers to a learner (subjects,
+     specialisation, effectiveness from released results).
+   - 4c: school intelligence (report card comment drafts for teacher review, students at risk
+     from attendance and results).
 4. **Phase 5**: data migration from the old per-school databases, cutover, hosting decision.
 5. **Final pass (owner's ask):** once everything is built, walk every flow end to end and make
    each one smooth, with no rough edges.
@@ -201,6 +210,10 @@ Follow-ups noted:
 - Payroll: remitting PAYE and pension to the authorities (payable accounts are ready; a
   "remit" step would move them to the bank), PDF payslips, arrears and one-off bonuses in a run,
   pension fund administrator per staff member.
+- AI tutor: stream replies (server-sent events) so long answers appear as they're written;
+  flag messages that suggest a child is at risk to the safeguarding lead; images and formulas in
+  questions; a weekly progress note to parents; independent learners through a platform-owned
+  tenant for the standalone app.
 - Platform billing: VAT on invoices and a PDF invoice; prorating a mid-period plan change
   (today the new price applies from the next invoice; void and re-issue to change an open one);
   a school-facing page at `<school app>/billing/pay` that calls the pay-link endpoints.
@@ -285,6 +298,12 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | Library permissions are their own (`library:manage`), held by the school admin and admin staff | Many schools give the library to a teacher: grant that person `library:manage` as a custom capability, with no new role |
 | A consent slip's students are fixed when it is sent | The trip list must not change under the school's feet when a student joins or leaves the class; a new student gets a new slip |
 | Only `masms_console` can lift school isolation; console tables live in schema `console` | A bug or injection in the school API (role `masms_app`) can't read across schools or touch owner-console accounts, even if it sets the bypass setting; owner-console requests and the outbox use the console role |
+| The tutor model is a port; Claude is the adapter | The owner wants a switchable provider for everything external; tests use a scripted model, and a deployment with no key still runs |
+| Model calls happen outside database transactions, with a claim on the session | A reply can take many seconds; holding a pooled connection that long would starve the API at scale, and the claim stops double taps from spending twice |
+| Video guides are shared across schools, keyed by grade, subject and topic | One search and one model call a month per topic instead of per learner; guides hold only public videos, so sharing leaks nothing |
+| The model picks videos only from real search results (an enum in the output schema, checked again in code) | A model can invent plausible video ids; this makes every recommendation a real, safe-searched, embeddable video |
+| Practice answers are marked by the server | The right answer is stored when the question is written; a learner can't argue the model into marking them right, and mastery stays trustworthy |
+| Tutoring code never reads school tables directly from the domain; learners are ids | The future standalone tutoring app can supply learners from a platform-owned tenant without changing the tutor |
 | The server keeps the exam clock | A student's device clock can't be trusted; deadlines, the grace period and auto-submission are all decided on the server |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 
@@ -408,4 +427,6 @@ How the backend captures it (done, see the sections commit in section 4):
   tutoring accounts, sessions and content independent of `tenant_id` where it matters.
 - Quality bar: "perfection" in recommendations; they must be relevant to the student's class,
   subject and topic.
+- Status: tutoring, practice, weak-area tracking and video recommendations **done** (Phase 4a).
+  Teacher recommendations next (Phase 4b).
 

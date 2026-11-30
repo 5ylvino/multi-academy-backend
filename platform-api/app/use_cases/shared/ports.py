@@ -46,6 +46,8 @@ from app.domain.shared.entity import AggregateRoot
 from app.domain.shared.events import DomainEvent
 from app.domain.subscriptions.repositories import SubscriptionRepository
 from app.domain.tenancy.repositories import EmailVerificationRepository, TenantRepository
+from app.domain.tutoring.repositories import TutoringRepository, VideoGuideRepository
+from app.domain.tutoring.videos import Candidate
 
 
 class Clock(Protocol):
@@ -356,6 +358,12 @@ class UnitOfWork(Protocol):
     def consent(self) -> ConsentRepository: ...
 
     @property
+    def tutoring(self) -> TutoringRepository: ...
+
+    @property
+    def video_guides(self) -> VideoGuideRepository: ...
+
+    @property
     def sections(self) -> SectionRepository: ...
 
     @property
@@ -457,3 +465,53 @@ class EmailMessage:
 
 class EmailSender(Protocol):
     async def send(self, message: EmailMessage) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ChatTurn:
+    """One message in a conversation with the tutor model."""
+
+    role: str  # "user" (the learner) or "assistant" (the tutor)
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ModelReply:
+    text: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    #: The model declined to answer; ``text`` holds a safe message to show instead.
+    declined: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class StructuredReply:
+    data: Mapping[str, Any]
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
+class TutorModel(Protocol):
+    """The language model behind the AI tutor. Raises ``ProviderUnavailable`` when it can't
+    answer (not set up, overloaded, out of credit), never a provider-specific error."""
+
+    @property
+    def name(self) -> str: ...
+
+    async def reply(
+        self, *, system: str, conversation: list[ChatTurn], max_tokens: int
+    ) -> ModelReply: ...
+
+    async def structured(
+        self, *, system: str, prompt: str, schema: Mapping[str, Any], max_tokens: int
+    ) -> StructuredReply:
+        """A JSON object that matches ``schema``."""
+        ...
+
+
+class VideoSearch(Protocol):
+    """Finds candidate videos. Returns an empty list when search isn't set up or fails."""
+
+    async def search(self, query: str, *, limit: int) -> list[Candidate]: ...

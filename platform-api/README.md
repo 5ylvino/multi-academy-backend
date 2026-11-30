@@ -679,3 +679,35 @@ The worker reminds the borrower, and a student's parents, once a week while a bo
 | GET | `/api/v1/consent/mine` | A parent's children's slips, or a student's own |
 | POST | `/api/v1/consent/slips/{id}/answer` | A parent agrees or declines for their child, with a note; changeable until the reply-by time |
 
+
+## AI tutor
+
+Needs the `ai.tutor` platform flag (off by default; the owner turns it on per plan or school) and
+the "AI tutor" feature on the learner's section (on for primary and secondary sections). Students
+use it for themselves; parents for their own child, if the school allows it.
+
+| Method | Path | Who and what |
+|---|---|---|
+| POST | `/api/v1/tutor/sessions` | Start a session on a topic in one of the class's subjects (`explain`, `practise` or `exam_prep`). Returns the tutor's opening and the topic's video picks |
+| GET | `/api/v1/tutor/sessions`, `/{id}` | The learner's sessions; one session with every turn and question. The learner, their parents, and staff with `tutor:progress` who reach the student |
+| POST | `/api/v1/tutor/sessions/{id}/messages` | Ask the tutor; returns the learner's turn and the reply |
+| POST | `/api/v1/tutor/sessions/{id}/questions` | A practice question at the learner's level (the answer stays hidden) |
+| POST | `/api/v1/tutor/sessions/{id}/questions/{qid}/answer` | Mark an answer (once), with the worked explanation; moves the topic's mastery score |
+| POST | `/api/v1/tutor/sessions/{id}/end` | End a session |
+| GET | `/api/v1/tutor/sessions/{id}/videos`, `/api/v1/tutor/videos?subject_id&topic` | Two to five YouTube lessons in watching order, each with how to use it and what to focus on |
+| GET | `/api/v1/tutor/progress?learner_id` | Mastery per topic, weak topics, sessions this week, today's allowance |
+| GET, PUT | `/api/v1/tutor/settings` | `tutor:manage`: messages per learner per day (5 to 500), whether parents may use it |
+| GET | `/api/v1/tutor/usage?days=30` | `tutor:manage`: learners, messages and tokens used |
+
+- The model is Claude (`MASMS_AI_TUTOR_PROVIDER=anthropic`, `MASMS_ANTHROPIC_API_KEY`, model
+  `claude-opus-5-5` by default) through the official SDK, with server-side fallback on policy
+  declines and the session's system prompt cached. With no provider set, tutor routes answer
+  502 `provider_unavailable` and the rest of the app runs.
+- Model calls never hold a database connection. A session is claimed for one reply at a time
+  (`tutor_busy` on a second tap); a failed call stores nothing and counts nothing.
+- Videos come from the YouTube Data API (`MASMS_VIDEO_SEARCH_PROVIDER=youtube`,
+  `MASMS_YOUTUBE_API_KEY`): strict safe search, public and embeddable, 1 to 60 minutes. The model
+  chooses only among real results (it can't invent a video) and writes the notes. Guides are
+  shared by every school for 30 days per grade, subject and topic. With no results, the learner
+  gets search phrases instead.
+- Practice answers are marked by the server, not the model. Turns are append-only.

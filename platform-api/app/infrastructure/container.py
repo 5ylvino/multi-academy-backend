@@ -9,7 +9,7 @@ import hashlib
 import hmac
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import structlog
 from sqlalchemy import text
@@ -24,9 +24,14 @@ from app.infrastructure.documents.pdf import ReportLabRenderer
 from app.infrastructure.messaging.outbox_relay import Handler, OutboxRelay
 from app.infrastructure.persistence.sqlalchemy.engine import create_engine, create_session_factory
 from app.infrastructure.persistence.sqlalchemy.unit_of_work import SqlAlchemyUnitOfWorkFactory
+from app.infrastructure.providers.ai.anthropic_tutor import (
+    AnthropicTutorModel,
+    DisabledTutorModel,
+)
 from app.infrastructure.providers.email.senders import LogEmailSender, SmtpEmailSender
 from app.infrastructure.providers.payments.paystack import PaystackGateway
 from app.infrastructure.providers.payments.registry import GatewayRegistry
+from app.infrastructure.providers.video.youtube import NoVideoSearch, YouTubeSearch
 from app.infrastructure.security.passwords import Argon2PasswordHasher
 from app.infrastructure.security.secret_box import AesGcmSecretBox, decode_key
 from app.infrastructure.security.secrets import CryptoSecretGenerator, HmacSecretHasher
@@ -120,6 +125,8 @@ from app.use_cases.shared.ports import (
     EmailSender,
     GatewayCredentials,
     ObjectStore,
+    TutorModel,
+    VideoSearch,
 )
 from app.use_cases.subscriptions.billing import PlatformBilling, PlatformPaymentConfig
 from app.use_cases.subscriptions.notifications import SendPlatformInvoiceEmail
@@ -134,6 +141,8 @@ from app.use_cases.tenancy.register_school import RegisterSchool
 from app.use_cases.tenancy.school_bootstrap import GetSchoolBootstrap
 from app.use_cases.tenancy.school_time import TenantSchoolTime
 from app.use_cases.tenancy.verify_school_email import ResendVerification, VerifySchoolEmail
+from app.use_cases.tutoring.tutor import AiTutor
+from app.use_cases.tutoring.videos import VideoGuides
 
 _log = structlog.get_logger(__name__)
 M = TypeVar("M", bound=MfaUseCase)
@@ -196,6 +205,8 @@ class UseCases:
     lesson_notes: LessonNotes
     promotions: Promotions
     library: Library
+    tutor: AiTutor
+    video_guides: VideoGuides
     consent_slips: ConsentSlips
     letterheads: Letterheads
     find_platform_user_id: FindPlatformUserId
@@ -236,6 +247,7 @@ class Container:
     _engines: list[AsyncEngine] = field(default_factory=list)
     _redis: object | None = None
     _gateways: GatewayRegistry | None = None
+    _closers: list[Any] = field(default_factory=list)
 
     def decode_access(self, token: str, realm: Realm) -> AccessClaims:
         return self.tokens.decode_access(token, realm=realm)
@@ -263,6 +275,10 @@ class Container:
             await self._redis.aclose()  # type: ignore[attr-defined]
         if self._gateways is not None:
             await self._gateways.aclose()
+        for closer in self._closers:
+            close = getattr(closer, "aclose", None)
+            if close is not None:
+                await close()
 
 
 def _email_sender(settings: Settings) -> EmailSender:
@@ -279,6 +295,25 @@ def _email_sender(settings: Settings) -> EmailSender:
             from_name=settings.email_from_name,
         )
     return LogEmailSender()
+
+
+def _tutor_model(settings: Settings) -> TutorModel:
+    if settings.ai_tutor_provider == "anthropic" and settings.anthropic_api_key is not None:
+        return AnthropicTutorModel(
+            api_key=settings.anthropic_api_key.get_secret_value(),
+            model=settings.ai_tutor_model,
+            effort=settings.ai_tutor_effort,
+            timeout_seconds=settings.ai_tutor_timeout_seconds,
+        )
+    return DisabledTutorModel()
+
+
+def _video_search(settings: Settings) -> VideoSearch:
+    if settings.video_search_provider == "youtube" and settings.youtube_api_key is not None:
+        return YouTubeSearch(
+            api_key=settings.youtube_api_key.get_secret_value(), region=settings.video_region
+        )
+    return NoVideoSearch()
 
 
 def _object_store(settings: Settings) -> ObjectStore:
@@ -315,7 +350,12 @@ def _secret_box(settings: Settings) -> AesGcmSecretBox:
 
 
 def build_container(
-    settings: Settings, *, role: str = "api", payment_gateways: GatewayRegistry | None = None
+    settings: Settings,
+    *,
+    role: str = "api",
+    payment_gateways: GatewayRegistry | None = None,
+    tutor_model: TutorModel | None = None,
+    video_search: VideoSearch | None = None,
 ) -> Container:
     primary = create_engine(
         settings.database_url.get_secret_value(), settings, application_name=f"masms-{role}"
@@ -393,6 +433,9 @@ def build_container(
     runtime = GetTenantRuntime(uow_factory=uow, cache=cache)
     features = ResolveTenantFeatures(uow_factory=uow, cache=cache)
     school_time = TenantSchoolTime(runtime=runtime, clock=clock)
+    model = tutor_model or _tutor_model(settings)
+    search = video_search or _video_search(settings)
+    guides = VideoGuides(uow_factory=uow, clock=clock, model=model, search=search)
     gateways = payment_gateways or GatewayRegistry(
         [PaystackGateway(base_url=settings.paystack_base_url)]
     )
@@ -588,6 +631,10 @@ def build_container(
         lesson_notes=LessonNotes(uow_factory=uow, clock=clock),
         promotions=Promotions(uow_factory=uow, clock=clock),
         library=Library(uow_factory=uow, clock=clock, school_time=school_time),
+        tutor=AiTutor(
+            uow_factory=uow, clock=clock, school_time=school_time, model=model, guides=guides
+        ),
+        video_guides=guides,
         consent_slips=ConsentSlips(uow_factory=uow, clock=clock),
         find_platform_user_id=FindPlatformUserId(uow_factory=uow),
         student_registers=StudentRegisters(uow_factory=uow, clock=clock, school_time=school_time),
@@ -699,4 +746,5 @@ def build_container(
         _engines=engines,
         _redis=redis,
         _gateways=gateways,
+        _closers=[model, search],
     )

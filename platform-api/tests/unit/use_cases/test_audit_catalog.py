@@ -45,8 +45,8 @@ def test_labels_are_sentences_without_codes() -> None:
 
 
 def test_unknown_actions_still_read_sensibly() -> None:
-    info = describe("tutoring.session_booked")
-    assert info.label == "Tutoring: session booked"
+    info = describe("sandbox.thing_happened")
+    assert info.label == "Sandbox: thing happened"
 
 
 def test_changes_lists_only_changed_fields() -> None:

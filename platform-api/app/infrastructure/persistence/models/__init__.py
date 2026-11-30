@@ -22,6 +22,7 @@ from app.infrastructure.persistence.models import (
     system,
     tenancy,
     transport,
+    tutoring,
 )
 
 __all__ = [
@@ -46,4 +47,5 @@ __all__ = [
     "system",
     "tenancy",
     "transport",
+    "tutoring",
 ]

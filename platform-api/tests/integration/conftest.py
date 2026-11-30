@@ -28,6 +28,7 @@ from app.infrastructure.providers.payments.paystack import PaystackGateway
 from app.infrastructure.providers.payments.registry import GatewayRegistry
 from app.presentation.http.app import create_app
 from tests.fakes.paystack import BASE_URL, FakePaystack
+from tests.fakes.tutor import FakeTutorModel, FakeVideoSearch
 
 APP_URL = os.environ.get("TEST_DATABASE_URL")
 OWNER_URL = os.environ.get("TEST_MIGRATION_DATABASE_URL")
@@ -108,7 +109,11 @@ def settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
 
 @pytest.fixture
 async def container(
-    migrated: None, settings: Settings, paystack: FakePaystack
+    migrated: None,
+    settings: Settings,
+    paystack: FakePaystack,
+    tutor_model: FakeTutorModel,
+    video_search: FakeVideoSearch,
 ) -> AsyncIterator[Container]:
     conn = await asyncpg.connect(_plain(OWNER_URL or ""))
     try:
@@ -138,6 +143,8 @@ async def container(
         payment_gateways=GatewayRegistry(
             [PaystackGateway(base_url=BASE_URL, client=paystack.client())]
         ),
+        tutor_model=tutor_model,
+        video_search=video_search,
     )
     yield c
     await c.aclose()
@@ -146,6 +153,16 @@ async def container(
 @pytest.fixture
 def paystack() -> FakePaystack:
     return FakePaystack()
+
+
+@pytest.fixture
+def tutor_model() -> FakeTutorModel:
+    return FakeTutorModel()
+
+
+@pytest.fixture
+def video_search() -> FakeVideoSearch:
+    return FakeVideoSearch()
 
 
 @pytest.fixture

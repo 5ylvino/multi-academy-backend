@@ -39,6 +39,7 @@ from app.presentation.http.v1.portal import routes as portal_routes
 from app.presentation.http.v1.safeguarding import routes as safeguarding
 from app.presentation.http.v1.subscriptions import routes as subscriptions
 from app.presentation.http.v1.tenancy import routes as tenancy
+from app.presentation.http.v1.tutoring import routes as tutoring_routes
 
 api_router = APIRouter()
 api_router.include_router(identity.school_router)
@@ -58,6 +59,7 @@ api_router.include_router(documents_routes.router)
 api_router.include_router(cbt_routes.router)
 api_router.include_router(planning_routes.router)
 api_router.include_router(library_routes.router)
+api_router.include_router(tutoring_routes.router)
 api_router.include_router(consent_routes.router)
 api_router.include_router(academics.router)
 api_router.include_router(assessment.router)

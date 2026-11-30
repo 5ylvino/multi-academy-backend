@@ -75,6 +75,8 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "subjects:read",
                 "transport:manage",
                 "transport:read",
+                "tutor:manage",
+                "tutor:progress",
                 "users:read",
             }
         ),
@@ -158,6 +160,8 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "system_config:view",
                 "transport:manage",
                 "transport:read",
+                "tutor:manage",
+                "tutor:progress",
                 "users:create",
                 "users:read",
                 "users:update",
@@ -256,6 +260,8 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "sync:write",
                 "timetable:manage",
                 "timetable:read",
+                "tutor:manage",
+                "tutor:progress",
                 "users:read",
             }
         ),
@@ -319,6 +325,8 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "sync:write",
                 "timetable:manage",
                 "timetable:read",
+                "tutor:manage",
+                "tutor:progress",
                 "users:read",
             }
         ),
@@ -378,6 +386,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "sync:write",
                 "timetable:manage",
                 "timetable:read",
+                "tutor:progress",
                 "users:read",
             }
         ),
@@ -406,6 +415,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "students:read",
                 "students:update",
                 "subjects:read",
+                "tutor:progress",
                 "users:read",
             }
         ),
@@ -484,6 +494,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "sync:write",
                 "timetable:read",
                 "transport:read",
+                "tutor:progress",
             }
         ),
         SchoolRole.SUBJECT_TEACHER: _P(
@@ -518,6 +529,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "sync:write",
                 "timetable:read",
                 "transport:read",
+                "tutor:progress",
             }
         ),
         SchoolRole.ADMINISTRATIVE_STAFF: _P(

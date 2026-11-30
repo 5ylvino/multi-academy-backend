@@ -75,6 +75,11 @@ def test_boarding_starts_on_only_with_secondary() -> None:
     assert default_features({S}) == frozenset(SectionFeature)
 
 
+def test_ai_tutor_starts_off_only_for_nursery_alone() -> None:
+    assert SectionFeature.AI_TUTOR not in default_features({N})
+    assert SectionFeature.AI_TUTOR in default_features({N, P})
+
+
 def test_parse_features_rejects_unknown_names() -> None:
     assert parse_features(["gate", "clinic"]) == {SectionFeature.GATE, SectionFeature.CLINIC}
     with pytest.raises(ValidationFailed):
