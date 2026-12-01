@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from typing import Any
 
 import pytest
@@ -154,3 +155,57 @@ def test_every_database_url_setting_is_normalised() -> None:
 def test_unknown_ai_provider_names_the_allowed_values() -> None:
     with pytest.raises(ValueError, match=r"one of: none, anthropic \(got 'openai'\)"):
         Settings(ai_tutor_provider="openai")
+
+
+def _escaped(pem: str) -> str:
+    return pem.strip().replace("\n", "\\n")
+
+
+@pytest.mark.parametrize("blank", ["", "   ", '""'])
+def test_empty_jwt_key_means_unset(blank: str) -> None:
+    assert Settings(jwt_private_key_pem=blank).jwt_private_key_pem is None
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        lambda pem: pem,
+        lambda pem: _escaped(pem),
+        lambda pem: f'"{_escaped(pem)}\\n"',
+        lambda pem: base64.b64encode(pem.encode()).decode(),
+    ],
+    ids=["multi-line", "escaped", "quoted-escaped", "base64"],
+)
+def test_jwt_key_is_accepted_in_pasted_forms(form: Any) -> None:
+    pem = generate_private_key_pem()
+    s = Settings(jwt_private_key_pem=form(pem))
+    assert s.jwt_private_key_pem is not None
+    assert s.jwt_private_key_pem.get_secret_value() == pem
+
+
+@pytest.mark.parametrize(
+    "broken",
+    ["-----BEGIN PRIVATE KEY-----", "not a key at all"],
+    ids=["first-line-only", "garbage"],
+)
+def test_broken_jwt_key_names_the_variable_and_the_fix(broken: str) -> None:
+    with pytest.raises(ValueError, match="MASMS_JWT_PRIVATE_KEY_PEM") as info:
+        Settings(jwt_private_key_pem=broken)
+    assert "generate-jwt-key" in str(info.value)
+
+
+def test_non_ed25519_jwt_key_is_rejected() -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    pem = (
+        ec.generate_private_key(ec.SECP256R1())
+        .private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        .decode()
+    )
+    with pytest.raises(ValueError, match="must be an Ed25519 key"):
+        Settings(jwt_private_key_pem=pem)

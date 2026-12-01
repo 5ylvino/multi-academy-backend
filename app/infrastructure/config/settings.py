@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 from enum import StrEnum
 from functools import lru_cache
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -42,6 +46,44 @@ def normalize_database_url(url: str) -> str:
     if sslmode is not None and not has_ssl:
         query.append(("ssl", sslmode))
     return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
+_JWT_KEY_HELP = (
+    "Put the key on one line with \\n between lines, in double quotes, or run "
+    "`uv run python -m app.presentation.cli generate-jwt-key` and paste its output. "
+    "Outside production you can leave MASMS_JWT_PRIVATE_KEY_PEM unset."
+)
+
+
+def normalize_private_key_pem(value: str) -> str | None:
+    """Accept the JWT signing key in the forms people paste into .env files and secret stores.
+
+    Empty means unset. Surrounding quotes are dropped, literal ``\\n`` becomes a newline, and a
+    base64-encoded PEM is decoded. The result must be an Ed25519 private key in PEM form.
+    """
+    text = value.strip().strip("'\"").strip()
+    if not text:
+        return None
+    text = text.replace("\\r\\n", "\n").replace("\\n", "\n")
+    if "-----BEGIN" not in text:
+        try:
+            text = base64.b64decode("".join(text.split()), validate=True).decode()
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            raise ValueError(
+                "MASMS_JWT_PRIVATE_KEY_PEM is neither a PEM key nor base64 of one. " + _JWT_KEY_HELP
+            ) from None
+    if not text.endswith("\n"):
+        text += "\n"
+    try:
+        key = serialization.load_pem_private_key(text.encode(), password=None)
+    except (ValueError, TypeError):
+        raise ValueError(
+            "MASMS_JWT_PRIVATE_KEY_PEM could not be read as a PEM private key (often only its "
+            "first line made it into .env). " + _JWT_KEY_HELP
+        ) from None
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("MASMS_JWT_PRIVATE_KEY_PEM must be an Ed25519 key. " + _JWT_KEY_HELP)
+    return text
 
 
 class Environment(StrEnum):
@@ -199,6 +241,15 @@ class Settings(BaseSettings):
     def _asyncpg_url(cls, v: object) -> object:
         raw = v.get_secret_value() if isinstance(v, SecretStr) else v
         return normalize_database_url(raw) if isinstance(raw, str) and raw else v
+
+    @field_validator("jwt_private_key_pem", mode="before")
+    @classmethod
+    def _jwt_key(cls, v: object) -> object:
+        raw = v.get_secret_value() if isinstance(v, SecretStr) else v
+        if not isinstance(raw, str):
+            return v
+        pem = normalize_private_key_pem(raw)
+        return None if pem is None else SecretStr(pem)
 
     @field_validator("log_level")
     @classmethod
