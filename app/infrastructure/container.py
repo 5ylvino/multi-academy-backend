@@ -141,6 +141,14 @@ from app.use_cases.privacy.consents import PrivacyConsents
 from app.use_cases.privacy.retention import Retention
 from app.use_cases.safeguarding.alerts import SendUrgentConcernAlert
 from app.use_cases.safeguarding.cases import Safeguarding
+from app.use_cases.seo.seo import (
+    CreateSeoPage,
+    DeleteSeoPage,
+    GetPublicSeo,
+    GetSeoSettings,
+    UpdateSeoPage,
+    UpdateSiteSeo,
+)
 from app.use_cases.shared.ports import (
     AccessClaims,
     EmailSender,
@@ -214,6 +222,12 @@ class UseCases:
     enquiry_counts: EnquiryCounts
     get_enquiry: GetEnquiry
     update_enquiry: UpdateEnquiry
+    public_seo: GetPublicSeo
+    seo_settings: GetSeoSettings
+    update_site_seo: UpdateSiteSeo
+    create_seo_page: CreateSeoPage
+    update_seo_page: UpdateSeoPage
+    delete_seo_page: DeleteSeoPage
     verify_mfa: VerifyMfaSignIn
     start_mfa_enrolment: StartMfaEnrolment
     confirm_mfa_enrolment: ConfirmMfaEnrolment
@@ -631,6 +645,12 @@ def build_container(
         enquiry_counts=EnquiryCounts(uow_factory=uow),
         get_enquiry=GetEnquiry(uow_factory=uow),
         update_enquiry=UpdateEnquiry(uow_factory=uow, clock=clock),
+        public_seo=GetPublicSeo(uow_factory=uow, cache=cache, clock=clock),
+        seo_settings=GetSeoSettings(uow_factory=uow),
+        update_site_seo=UpdateSiteSeo(uow_factory=uow, cache=cache, clock=clock),
+        create_seo_page=CreateSeoPage(uow_factory=uow, cache=cache, clock=clock),
+        update_seo_page=UpdateSeoPage(uow_factory=uow, cache=cache, clock=clock),
+        delete_seo_page=DeleteSeoPage(uow_factory=uow, cache=cache),
         verify_mfa=mfa_use_case(VerifyMfaSignIn),
         start_mfa_enrolment=mfa_use_case(StartMfaEnrolment),
         confirm_mfa_enrolment=mfa_use_case(ConfirmMfaEnrolment),

@@ -61,6 +61,7 @@ from app.infrastructure.persistence.repositories.privacy import SqlPrivacyReposi
 from app.infrastructure.persistence.repositories.safeguarding import SqlSafeguardingRepository
 from app.infrastructure.persistence.repositories.scope_state import ScopeState
 from app.infrastructure.persistence.repositories.sections import SqlSectionRepository
+from app.infrastructure.persistence.repositories.seo import SqlSeoRepository
 from app.infrastructure.persistence.repositories.spending import SqlSpendingRepository
 from app.infrastructure.persistence.repositories.subscriptions import SqlSubscriptionRepository
 from app.infrastructure.persistence.repositories.tenancy import (
@@ -147,6 +148,7 @@ class SqlAlchemyUnitOfWork:
         self.privacy = SqlPrivacyRepository(s, self._scope)
         self.external_exams = SqlExternalExamRepository(s, self._scope)
         self.enquiries = SqlEnquiryRepository(s)
+        self.seo = SqlSeoRepository(s)
         return self
 
     async def __aexit__(

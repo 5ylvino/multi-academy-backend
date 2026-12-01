@@ -5,7 +5,7 @@ of every task** (what changed, what's next, any new decision). Keep it short and
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
 Last updated: 1 Dec 2026. PR #1 is merged to `main` after a production review; the frontend
-(web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added. `.env.example` now lists every
+(web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added. SEO for the public website is now managed in the owner console and served by `GET /api/v1/seo` (migration `0043`). `.env.example` now lists every
 setting with a comment and works as is for a local run; migrations read `MASMS_MIGRATION_DATABASE_URL`
 from `.env` too. **The repo is now platform-api only, at the root** (moved out of `platform-api/` with
 `git mv`, history kept): the seven old services, their docs,
@@ -129,9 +129,10 @@ merge commit, so the commit ids below are still on `main`. platform-api is not d
 | R8 (domain redesign, importer) | The importer maps only into the new model: approved old report cards become historical results on the academic record (school, session, term and level labels, scores and grades, attendance in the note), linked to the term and subjects here; the cumulative average reads those linked lines for earlier terms with no released card, so a mid-session move keeps it whole. Live report cards lose the `imported` flag and the "brought over" note; typed-in historical records never count |
 | Late fees | Per school, off by default: a flat amount or a percentage of the overdue amount (5% by default, 0.01% to 25%, optional cap) after grace days (7 by default, 0 to 90; a fee due on the 14th with 7 days' grace is late from the 22nd). Charged once per overdue invoice (term, ad hoc or balance forward; instalments count only parts already due) as its own `late_fee` invoice naming the source, due at once, posted to `late_fee_income`, with the student's credit applied and the student and guardians notified. Waived by voiding the fee invoice; a database index allows one per invoice ever, so a waived fee never returns and parallel workers can't double-charge. Hourly worker step plus `POST /finance/late-fees/run`; rules at `/finance/late-fee-rules` (`fees:view` to read, `fees:manage` to change); automatic charges are issued under whoever last saved the rules; all audited |
 | Enquiries | The public website's demo and contact form: `POST /api/v1/enquiries` (no account; 5 an hour per address, 3 a day per email; a hidden `website` honeypot quietly drops bots with a normal-looking answer) stores the request with a `REQ-000042` reference and emails a confirmation to the person and, when `MASMS_SALES_INBOX_EMAIL` is set, a heads-up to the sales inbox (the outbox event carries only the id). The console works them under `tickets:read` / `tickets:write`: list with status, type and search filters, counts, open, and update status (new, contacted, closed; never back to new) and an internal note, all audited. Table `enquiries` is platform-level with row security: anyone may insert, only platform scope may read or change, the app role can't delete. Replaces the old control server's `/v1/public/contact` |
+| SEO content | Search and social metadata for the public website, edited in the owner console. Site settings (one row: site and short name, tagline, default description and keywords, locale, X handle, default social image and alt text, the organisation for structured data, application category and OS, robots rules per crawler, Google and Bing verification tokens, and a switch that hides the whole site from search engines) and pages (one per public path: full title, description, keywords, canonical address, Open Graph and X card text and image, index and follow, sitemap listing, change frequency and priority, and up to 20 FAQ entries). `GET /api/v1/seo` (no account) returns one document with every page's fallbacks applied (description and keywords from the site, social text from the title and description, nothing indexed when the site switch is off), cached in Redis for 5 minutes and dropped on every change, with an `ETag` (`304` on `If-None-Match`) and `Cache-Control: public, s-maxage=300, stale-while-revalidate, stale-if-error`. The console reads with `seo:read` (every read-only role) and changes with `seo:write` (owner only): `GET /platform/seo`, `PUT /platform/seo/site`, `POST /platform/seo/pages`, `PUT` and `DELETE /platform/seo/pages/{id}`; every save carries the `version` it was loaded at and a newer one answers 409 `stale_version`; the home page can't be deleted or hidden on its own; addresses must be https or a path on the site (no credentials, odd ports or other schemes). Both tables are platform-level: anyone may read, only platform scope may write. Seeded from the landing page's metadata of 1 Dec 2026; audited as `seo.site_updated`, `seo.page_created`, `seo.page_updated`, `seo.page_deleted` (enquiry actions now have labels too) |
 | R8 (domain redesign, end to end) | `tests/e2e/smoke.py`: against a real API process and outbox worker, registers a school (verification code from the worker's email log, authenticator enrolment), runs a path through the redesigned settings (admission pattern, issued number, retention, two registers a day, discounts, an instalment plan, exam bodies, levels), then calls all 416 operations in the OpenAPI document with schema-filled parameters. Last run: 395 calls (21 that would end the session skipped), no 5xx, every error a problem document with a code |
 
-**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0042`:
+**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0043`:
 
 1. `0001` foundation, identity, tenancy, platform
 2. `0002` school users, invites, academics
@@ -204,8 +205,9 @@ merge commit, so the commit ids below are still on `main`. platform-api is not d
 40. `0040` historical results linked to a term (one live record per student and term)
 41. `0041` late fee rules (RLS) and `finance_invoices.late_fee_for` (one late fee per invoice)
 42. `0042` `enquiries` (platform-level; insert for anyone, read and update in platform scope only) and `enquiry_number_seq`
+43. `0043` `seo_site_settings` (one row) and `seo_pages` (platform-level; anyone reads, platform scope writes), seeded with the landing page's metadata
 
-**Quality at last run:** 895 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 934 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -419,6 +421,11 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | Attendance totals count register sessions, not days | Nigerian report cards state "times present" out of "times school opened", and a school with two registers a day counts both |
 | Absence alerts go to guardians at once; the class teacher hears once per run of absences | Parents can act the same day; teachers aren't flooded, and an excused absence (the school already knows why) breaks the run |
 | The legacy importer only maps old data into this model | The owner's rule: the new design is chosen on merit and the old system never shapes it |
+| SEO lives in platform-api, the website renders it | The owner edits titles, descriptions, social cards, robots rules and FAQs in the console without a deploy; the website keeps its built-in defaults, so it still renders correctly while the API is down or not hosted |
+| The public SEO document is one cached response with fallbacks applied | Every page render needs it; one small document (a few KB) is cheaper than a call per page, the sitemap needs every page anyway, and resolving fallbacks on the server keeps every client consistent |
+| SEO saves carry the version they were loaded at | Two people editing the same page would otherwise overwrite each other without knowing |
+| SEO image and canonical addresses are https or a path on the site | They are printed into every public page; refusing other schemes, credentials and odd ports stops them being used to point visitors or crawlers somewhere unsafe |
+| `seo:write` is held by the owner role only | Search settings change how the company appears on Google; other console roles get read access through their read-only set |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 
 ## 7. Conventions

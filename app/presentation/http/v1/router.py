@@ -45,6 +45,7 @@ from app.presentation.http.v1.platform import routes as platform
 from app.presentation.http.v1.portal import routes as portal_routes
 from app.presentation.http.v1.privacy import routes as privacy_routes
 from app.presentation.http.v1.safeguarding import routes as safeguarding
+from app.presentation.http.v1.seo import routes as seo_routes
 from app.presentation.http.v1.subscriptions import routes as subscriptions
 from app.presentation.http.v1.tenancy import routes as tenancy
 from app.presentation.http.v1.tutoring import routes as tutoring_routes
@@ -61,6 +62,8 @@ api_router.include_router(tenancy.platform_router)
 api_router.include_router(platform.router)
 api_router.include_router(enquiry_routes.public_router)
 api_router.include_router(enquiry_routes.platform_router)
+api_router.include_router(seo_routes.public_router)
+api_router.include_router(seo_routes.platform_router)
 api_router.include_router(users.router)
 api_router.include_router(guardian_routes.router)
 api_router.include_router(people_routes.router)
