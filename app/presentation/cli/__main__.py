@@ -13,6 +13,9 @@ Commands:
       Run platform billing now: issue invoices, send reminders, suspend schools whose invoice
       is past its grace period, and confirm online payments (the worker does this every 15
       minutes).
+  generate-jwt-key
+      Print a new Ed25519 signing key as one MASMS_JWT_PRIVATE_KEY_PEM=... line, ready to paste
+      into .env or a secret store. Needs no database.
   legacy-import --school SLUG [--commit]
       Bring one school over from the old system: people (keeping their old passwords),
       sessions and terms, classes, subjects, teachers, enrolments, parent links,
@@ -38,7 +41,7 @@ import asyncpg
 
 from app.domain.shared.errors import DomainError
 from app.infrastructure.config.settings import get_settings
-from app.infrastructure.container import build_container
+from app.infrastructure.container import build_container, new_jwt_signing_key_pem
 from app.infrastructure.legacy.source import PostgresLegacySource, redact
 from app.infrastructure.observability.logging import configure_logging
 from app.use_cases.identity.create_platform_user import CreatePlatformUserCommand
@@ -137,6 +140,13 @@ async def _legacy_import(args: argparse.Namespace) -> int:
     return 1 if rejected else 0
 
 
+def _generate_jwt_key() -> int:
+    pem = new_jwt_signing_key_pem()
+    escaped = pem.strip().replace("\n", "\\n")
+    print(f'MASMS_JWT_PRIVATE_KEY_PEM="{escaped}\\n"')
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="masms")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -148,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     reset.add_argument("--email", required=True)
     sub.add_parser("reconcile-payments", help="Check pending online payments with the provider")
     sub.add_parser("run-billing", help="Run platform billing now")
+    sub.add_parser("generate-jwt-key", help="Print a new MASMS_JWT_PRIVATE_KEY_PEM line for .env")
     legacy = sub.add_parser("legacy-import", help="Bring a school over from the old system")
     legacy.add_argument("--school", required=True, help="The school's link name here")
     legacy.add_argument("--commit", action="store_true", help="Save (default: dry run)")
@@ -160,6 +171,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_reconcile_payments())
     if args.command == "run-billing":
         return asyncio.run(_run_billing())
+    if args.command == "generate-jwt-key":
+        return _generate_jwt_key()
     if args.command == "legacy-import":
         return asyncio.run(_legacy_import(args))
     return 2

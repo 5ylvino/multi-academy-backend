@@ -12,7 +12,8 @@ from `.env` too. **The repo is now platform-api only, at the root** (moved out o
 compose files and the Contabo deploy workflow were removed; their last version is the
 `legacy-final` branch (commit 95e4312).
 Production variables checklist: `docs/production-env.md`. Database URLs pasted from Neon
-(`sslmode`, `channel_binding`, `postgresql://`) are converted for asyncpg in settings.
+(`sslmode`, `channel_binding`, `postgresql://`) are converted for asyncpg in settings. `MASMS_JWT_PRIVATE_KEY_PEM` accepts empty (unset), multi-line,
+`\n`-escaped or base64 forms and fails with a clear message; `cli generate-jwt-key` prints one.
 Next: hosting platform-api (owner's decision). **Production deploys are off** (see section 5).
 
 ---
