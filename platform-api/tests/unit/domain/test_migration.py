@@ -1,0 +1,227 @@
+"""How old-system values map onto this system's (the import from the old school databases)."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime
+from datetime import datetime as _dt
+from decimal import Decimal
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
+import pytest
+
+from app.domain.academics.grade_levels import PRESETS, GradeLevel, Preset, Stage
+from app.domain.attendance.register import AttendanceStatus
+from app.domain.migration import mapping, report_cards
+from app.domain.migration.mapping import Unmappable
+
+PDF_BASE = {"generated_at": "2026-11-30T10:00:00+00:00", "timezone": "Africa/Lagos"}
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, []),
+        ("  ", []),
+        ('["a", " b ", ""]', ["a", "b"]),
+        ('"single"', ["single"]),
+        ("a, b,,c", ["a", "b", "c"]),
+        ("{}", []),
+    ],
+)
+def test_json_list(raw: str | None, expected: list[str]) -> None:
+    assert mapping.json_list(raw) == expected
+
+
+def test_roles_map_old_names_and_report_the_rest() -> None:
+    roles, dropped = mapping.roles('["Teacher", "admin", "accountant", "class-teacher", "cook"]')
+    assert roles == frozenset({"subject_teacher", "school_admin", "bursar", "class_teacher"})
+    assert dropped == ["cook"]
+    assert mapping.roles('["owner"]')[0] == frozenset({"director"})
+    assert mapping.roles(None) == (frozenset(), [])
+
+
+def test_bands_map_to_stages() -> None:
+    assert mapping.band_stages(" JSS ") == {Stage.LOWER_SECONDARY}
+    assert mapping.band_stages("secondary") == {Stage.LOWER_SECONDARY, Stage.UPPER_SECONDARY}
+    assert mapping.band_stages("creche") == {Stage.EARLY_CHILDHOOD}
+    with pytest.raises(Unmappable, match="unknown school level"):
+        mapping.band_stages("university")
+    with pytest.raises(Unmappable):
+        mapping.band_stages(None)
+
+
+def _nigerian_levels() -> list[GradeLevel]:
+    section = uuid4()
+    return [
+        GradeLevel(
+            tenant_id=section,
+            code=g.code,
+            name=g.name,
+            ordinal=i,
+            stage=g.stage,
+            section_id=section,
+            created_at=_dt(2026, 1, 1, tzinfo=UTC),
+        )
+        for i, g in enumerate(PRESETS[Preset.NIGERIA].grades, start=1)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "band", "expected"),
+    [
+        ("JSS 1A", "secondary", "jss1"),
+        ("JS2 Gold", "secondary", "jss2"),
+        ("SSS 3 Science", "secondary", "ss3"),
+        ("SS1", "secondary", "ss1"),
+        ("Primary 4B", "primary", "p4"),
+        ("Pry 6", "primary", "p6"),
+        ("Basic 1", "primary", "p1"),
+        ("Nursery 2", "nursery", "n2"),
+        ("Creche", "nursery", "creche"),
+    ],
+)
+def test_classes_find_their_level(name: str, band: str, expected: str) -> None:
+    assert mapping.level_for_class(name, band, _nigerian_levels()) == expected
+
+
+def test_a_class_name_that_names_no_level_is_refused() -> None:
+    with pytest.raises(Unmappable, match="which level"):
+        mapping.level_for_class("Gold", "secondary", _nigerian_levels())
+
+
+def test_a_band_with_one_level_needs_no_name() -> None:
+    only = [g for g in _nigerian_levels() if g.code == "p3"]
+    assert mapping.level_for_class("Blue", "primary", only) == "p3"
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "expected"),
+    [
+        ("first", None, 1),
+        ("FIRST_TERM", None, 1),
+        (None, "2nd Term", 2),
+        ("t3", "Third term 2025", 3),
+        ("term_1", None, 1),
+    ],
+)
+def test_term_numbers(code: str | None, name: str | None, expected: int) -> None:
+    assert mapping.term_number(code, name) == expected
+
+
+def test_term_number_refuses_to_guess() -> None:
+    with pytest.raises(Unmappable, match="which term"):
+        mapping.term_number("summer", "Summer school")
+
+
+def test_days_in_the_old_shapes() -> None:
+    assert mapping.day(None) is None
+    assert mapping.day(" ") is None
+    assert mapping.day("2025-09-08") == date(2025, 9, 8)
+    assert mapping.day("2025-09-08T10:00:00Z") == date(2025, 9, 8)
+    assert mapping.day("08/09/2025") == date(2025, 9, 8)  # day first
+    assert mapping.day("08-09-2025") == date(2025, 9, 8)
+    assert mapping.day("2025/09/08") == date(2025, 9, 8)
+    assert mapping.day(date(2025, 1, 2)) == date(2025, 1, 2)
+    assert mapping.day(datetime(2025, 1, 2, 23, tzinfo=UTC)) == date(2025, 1, 2)
+    with pytest.raises(Unmappable, match="unreadable date"):
+        mapping.day("next monday")
+
+
+def test_attendance_statuses() -> None:
+    assert mapping.attendance("Present") is AttendanceStatus.PRESENT
+    assert mapping.attendance("sick") is AttendanceStatus.EXCUSED
+    assert mapping.attendance("leave") is AttendanceStatus.EXCUSED
+    with pytest.raises(Unmappable, match="unknown attendance status"):
+        mapping.attendance("holiday")
+
+
+def test_codes_and_password_hashes() -> None:
+    assert mapping.code_from("Primary 3 (A)", "X") == "PRIMARY3A"
+    assert mapping.code_from("!!!", "SUBJ1") == "SUBJ1"
+    assert len(mapping.code_from("A very long class name indeed", "X")) == 16
+    assert mapping.usable_password_hash("scrypt$14$8$1$salt$key")
+    assert not mapping.usable_password_hash("$2b$12$bcrypt")
+    assert not mapping.usable_password_hash("scrypt$broken")
+    assert not mapping.usable_password_hash(None)
+
+
+# ---- report cards from the old system ------------------------------------------------------
+
+
+MATHS, SCIENCE = uuid4(), uuid4()
+
+
+def _stand_in(name: str) -> UUID:
+    return uuid5(NAMESPACE_URL, name)
+
+
+def test_subject_scores_parse_the_old_records() -> None:
+    raw = json.dumps(
+        [
+            {
+                "subjectId": "m",
+                "caScore": 30,
+                "examScore": "50",
+                "totalScore": 80,
+                "grade_title": "A",
+            },
+            {"subject": "Basic Science", "caScore": 20, "examScore": 40, "grade": "C"},
+            {"subject": "Never scored"},
+            {"subjectId": "m", "totalScore": 10},  # the same subject twice: first wins
+            "junk",
+            {"caScore": 1},  # no subject at all
+        ]
+    )
+    scores = report_cards.subject_scores(raw, {"m": (MATHS, "Mathematics")}, _stand_in)
+    assert [(s.subject_name, s.total, s.grade) for s in scores] == [
+        ("Mathematics", Decimal("80.00"), "A"),
+        ("Basic Science", Decimal("60.00"), "C"),
+    ]
+    assert scores[1].subject_id == _stand_in("Basic Science")
+    assert report_cards.subject_scores(None, {}, _stand_in) == []
+
+
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        ("not json", "not readable"),
+        ('{"a": 1}', "not a list"),
+        ('[{"subject": "X", "totalScore": "lots"}]', "not a number"),
+        ('[{"subject": "X", "totalScore": -1}]', "out of range"),
+        ('[{"subject": "X", "totalScore": "NaN"}]', "out of range"),
+    ],
+)
+def test_subject_scores_refuse_bad_records(raw: str, reason: str) -> None:
+    with pytest.raises(Unmappable, match=reason):
+        report_cards.subject_scores(raw, {}, _stand_in)
+
+
+def test_brought_over_records_link_terms_and_subjects() -> None:
+    from datetime import UTC, datetime
+
+    from app.domain.assessment.records import HistoricalResult
+
+    term, student = uuid4(), uuid4()
+    record = HistoricalResult.brought_over(
+        tenant_id=uuid4(),
+        student_id=student,
+        term_id=term,
+        school_name="Old School",
+        session_label="2025/2026",
+        term_label="First Term",
+        level_label="Primary 3 (P3)",
+        lines=[
+            (MATHS, "Mathematics", Decimal("80"), "A"),
+            (None, "Old Subject", Decimal("61"), "B"),
+        ],
+        note="Brought over",
+        by=uuid4(),
+        now=datetime(2026, 1, 5, tzinfo=UTC),
+    )
+    assert record.average == Decimal("70.50")
+    assert record.totals() == {MATHS: Decimal("80.00")}
+    assert record.lines[0].as_json()["subject_id"] == str(MATHS)
+    assert "subject_id" not in record.lines[1].as_json()
+    record.void(by=uuid4(), reason="Wrong term", now=datetime(2026, 1, 6, tzinfo=UTC))
+    assert record.totals() == {}
