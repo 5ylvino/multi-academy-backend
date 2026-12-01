@@ -7,7 +7,9 @@ stale lines rather than appending history forever. Detailed history lives in git
 Last updated: 1 Dec 2026. PR #1 is merged to `main` after a production review; the frontend
 (web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added. `platform-api/.env.example` now lists every
 setting with a comment and works as is for a local run; migrations read `MASMS_MIGRATION_DATABASE_URL`
-from `.env` too.
+from `.env` too. **The repo is now platform-api only**: the seven old services, their docs,
+compose files and the Contabo deploy workflow were removed; their last version is the
+`legacy-final` branch (commit 95e4312).
 Next: hosting platform-api (owner's decision). **Production deploys are off** (see section 5).
 
 ---
@@ -21,8 +23,9 @@ Nigeria. Two sides:
 - **Owner console** (`managerial-platform`): the platform owner's staff manage schools, plans,
   feature flags, providers and incidents.
 
-We are **rebuilding** it. Seven old backend services (one NestJS API in `web-server/` and six
-FastAPI services) are being replaced by **one FastAPI server in `platform-api/`**. Order of work:
+We **rebuilt** it as **one FastAPI server in `platform-api/`**, the only code in this repo. The
+seven old services (NestJS `web-server/` and six FastAPI services) were removed on 1 Dec 2026;
+the `legacy-final` branch keeps them for reference. Order of work:
 
 1. Backend (`platform-api/`), feature by feature. **In progress.**
 2. Owner console frontend (`managerial-platform/`). Not started.
@@ -207,10 +210,11 @@ session). Build it once locally: `docker compose up --build`.
 
 ## 5. In progress and next
 
-**Deploys are off (owner, 1 Dec 2026).** The GitHub workflow "Build and deploy production"
-(`.github/workflows/deploy.yml`, old services to the Contabo VPS) is disabled in the Actions tab,
-and the run started by merging PR #1 was cancelled before it reached the server. CI still runs.
-Turn the workflow back on only when the owner asks. It does not deploy platform-api yet.
+**Deploys are off (owner, 1 Dec 2026).** The old "Build and deploy production" workflow (old
+services to the Contabo VPS) was first disabled, then deleted with the old services; it is on the
+`legacy-final` branch. There is no deploy workflow now. Add one for platform-api only when the
+owner picks hosting. CI (`.github/workflows/ci.yml`) runs only the platform-api job. Removing the
+code does not stop anything still running on the VPS.
 
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:

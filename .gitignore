@@ -3,7 +3,6 @@
 **/.env.*
 !**/.env.example
 **/.environment-production
-.deploy.env
 **/*.pem
 **/*.key
 **/*.crt
@@ -24,12 +23,9 @@
 **/*.sqlite
 **/*.sqlite3
 
-# Node dependencies and build output
-**/node_modules/
+# Build output
 **/dist/
 **/build/
-**/coverage/
-**/*.tsbuildinfo
 
 # Logs and local runtime output
 **/*.log
@@ -51,7 +47,5 @@
 .cache/
 **/.cache/
 
-
-VPS-note.sh
 # Local Redis snapshots
 **/dump.rdb
