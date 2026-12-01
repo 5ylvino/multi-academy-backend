@@ -1,29 +1,24 @@
-"""Search and social metadata: the public document and the owner console's editor."""
+"""Search and social metadata for the school app's public pages, and the console's editor."""
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.presentation.http.v1.schemas import ApiModel
 
 ChangeFrequency = Literal["always", "hourly", "daily", "weekly", "monthly", "yearly", "never"]
 TwitterCard = Literal["summary", "summary_large_image"]
-SeoApp = Literal["website", "school_app"]
+SeoApp = Literal["school_app"]
+SchoolAppSlug = Literal["register", "sign-in"]
 
 _URL = Field(default="", max_length=500, description="https address or a path on the site.")
 
 
 # ---- shared pieces -------------------------------------------------------------------------
-
-
-class RobotsRuleBody(ApiModel):
-    user_agent: str = Field(min_length=1, max_length=64, examples=["*"])
-    allow: list[str] = Field(default_factory=list, max_length=50)
-    disallow: list[str] = Field(default_factory=list, max_length=50)
 
 
 class OrganizationBody(ApiModel):
@@ -37,89 +32,84 @@ class OrganizationBody(ApiModel):
     )
 
 
-class FaqBody(ApiModel):
-    question: str = Field(min_length=1, max_length=300)
-    answer: str = Field(min_length=1, max_length=2000)
+# ---- public answers (camelCase, as the school app's pages read them) ------------------------
 
 
-# ---- public document -----------------------------------------------------------------------
+class _Public(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
-class PublicApplication(ApiModel):
-    category: str
-    operating_system: str
+class Verification(_Public):
+    google: str | None
+    bing: str | None
 
 
-class PublicVerification(ApiModel):
-    google: str
-    bing: str
+class SeoBlock(_Public):
+    """A page's search and social metadata, with every fallback already applied."""
 
-
-class PublicSite(ApiModel):
-    site_name: str
-    short_name: str
-    tagline: str
-    description: str
+    metaTitle: str = Field(description="The full <title>, used as is.")  # noqa: N815
+    metaDescription: str  # noqa: N815
     keywords: list[str]
-    locale: str
-    twitter_site: str
-    og_image_url: str = Field(description="Empty: use the site's generated social card.")
-    og_image_alt: str
-    organization: OrganizationBody
-    application: PublicApplication
-    indexing_enabled: bool
-    robots_rules: list[RobotsRuleBody]
-    verification: PublicVerification
-    updated_at: datetime | None
-
-
-class PublicOpenGraph(ApiModel):
-    title: str
-    description: str
-    image_url: str = Field(description="Empty: use the site's generated social card.")
-    image_alt: str
-
-
-class PublicTwitter(ApiModel):
-    card: TwitterCard
-    title: str
-    description: str
-
-
-class PublicRobots(ApiModel):
-    index: bool
-    follow: bool
-
-
-class PublicSitemap(ApiModel):
-    include: bool
-    change_frequency: ChangeFrequency
-    priority: float
-
-
-class PublicPage(ApiModel):
-    app: SeoApp = Field(
-        description="website (the marketing site) or school_app (its sign-in and register pages)."
+    canonicalUrl: str = Field(description="Absolute address search engines should index.")  # noqa: N815
+    ogTitle: str  # noqa: N815
+    ogDescription: str  # noqa: N815
+    ogImage: str | None = Field(  # noqa: N815
+        description="Absolute address of the social image; null: use the generated card."
     )
+    ogImageAlt: str  # noqa: N815
+    ogSiteName: str  # noqa: N815
+    ogLocale: str  # noqa: N815
+    twitterCard: TwitterCard  # noqa: N815
+    twitterTitle: str  # noqa: N815
+    twitterDescription: str  # noqa: N815
+    twitterSite: str | None  # noqa: N815
+    noIndex: bool = Field(description="Keep this page out of search results.")  # noqa: N815
+    noFollow: bool  # noqa: N815
+    verification: Verification
+    schema_: dict[str, Any] = Field(
+        alias="schema",
+        description="schema.org JSON-LD (@graph of Organization, SoftwareApplication, WebPage).",
+    )
+    updatedAt: datetime | None  # noqa: N815
+
+
+class SchoolAppPageData(_Public):
+    slug: SchoolAppSlug
     path: str
-    title: str = Field(description="The full title, used as is.")
-    description: str
-    keywords: list[str]
-    canonical_url: str = Field(description="Empty: the page's own address.")
-    open_graph: PublicOpenGraph
-    twitter: PublicTwitter
-    robots: PublicRobots
-    sitemap: PublicSitemap
-    faq: list[FaqBody]
-    updated_at: datetime | None
+    url: str
+    trialDays: int | None = Field(  # noqa: N815
+        default=None, description="Length of the free trial (register page only)."
+    )
 
 
-class PublicSeoResponse(ApiModel):
-    """Everything the website needs, with each page's fallbacks already applied."""
+class SchoolAppPageResponse(_Public):
+    """One public page of the school app: its data and its search and social metadata."""
 
-    site: PublicSite
-    pages: list[PublicPage]
-    updated_at: datetime | None
+    data: SchoolAppPageData
+    seo: SeoBlock
+
+
+class SchoolAppIndexPage(_Public):
+    slug: SchoolAppSlug
+    path: str
+    url: str
+    noIndex: bool  # noqa: N815
+    inSitemap: bool  # noqa: N815
+    changeFrequency: ChangeFrequency  # noqa: N815
+    priority: float
+    updatedAt: datetime | None  # noqa: N815
+
+
+class SchoolAppIndexData(_Public):
+    baseUrl: str  # noqa: N815
+    indexingEnabled: bool  # noqa: N815
+    pages: list[SchoolAppIndexPage]
+
+
+class SchoolAppIndexResponse(_Public):
+    """What the school app's robots.txt and sitemap.xml are built from."""
+
+    data: SchoolAppIndexData
 
 
 # ---- owner console -------------------------------------------------------------------------
@@ -139,7 +129,6 @@ class SiteSeoResponse(ApiModel):
     application_category: str
     operating_system: str
     indexing_enabled: bool
-    robots_rules: list[RobotsRuleBody]
     google_site_verification: str
     bing_site_verification: str
     version: int
@@ -167,7 +156,6 @@ class SeoPageResponse(ApiModel):
     in_sitemap: bool
     change_frequency: ChangeFrequency
     priority: float
-    faq: list[FaqBody]
     version: int
     created_at: datetime
     updated_at: datetime
@@ -194,7 +182,6 @@ class UpdateSiteSeoRequest(ApiModel):
     application_category: str = Field(default="EducationalApplication", max_length=64)
     operating_system: str = Field(default="Web", max_length=60)
     indexing_enabled: bool = True
-    robots_rules: list[RobotsRuleBody] = Field(default_factory=list, max_length=20)
     google_site_verification: str = Field(default="", max_length=100)
     bing_site_verification: str = Field(default="", max_length=100)
 
@@ -216,15 +203,12 @@ class SeoPageContentBody(ApiModel):
     in_sitemap: bool = True
     change_frequency: ChangeFrequency = "monthly"
     priority: float = Field(default=0.5, ge=0, le=1)
-    faq: list[FaqBody] = Field(default_factory=list, max_length=20)
 
 
 class CreateSeoPageRequest(SeoPageContentBody):
-    app: SeoApp = Field(
-        default="website",
-        description="school_app accepts only its public pages: /register and /sign-in.",
+    path: Literal["/register", "/sign-in"] = Field(
+        description="One of the school app's public pages."
     )
-    path: str = Field(min_length=1, max_length=200, examples=["/pricing"])
 
 
 class UpdateSeoPageRequest(SeoPageContentBody):

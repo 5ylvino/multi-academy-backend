@@ -1,13 +1,15 @@
-"""Search and social metadata for the public website.
+"""Search and social metadata for the school app's public pages.
 
+Only the school app's signed-out pages, ``/register`` and ``/sign-in`` on ``app.mas.ng``, can be
+found by search engines; everything else in the school app needs an account and is never indexed.
 Two things are managed here:
 
-- **Site settings** (one record): the names the site goes by, default description, keywords and
-  social image, the organisation behind it (for structured data), robots rules, search console
-  verification tokens and a switch that hides the whole site from search engines.
-- **Pages** (one per public path, e.g. ``/``): the title and description search engines show,
-  keywords, canonical address, Open Graph and X (Twitter) cards, whether the page is indexed and
-  listed in the sitemap, and frequently asked questions published as structured data.
+- **Settings** (one record): the names the product goes by, default description, keywords and
+  social image, the organisation behind it (for structured data), search console verification
+  tokens and a switch that hides the school app's pages from search engines.
+- **Pages** (one per public path): the title and description search engines show, keywords,
+  canonical address, Open Graph and X (Twitter) cards, and whether the page is indexed and listed
+  in the sitemap.
 
 Everything here is public by nature (it ends up in the page's HTML), but only owner-console staff
 may change it. Every change bumps a version number so two people editing at once can't silently
@@ -18,7 +20,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from urllib.parse import urlsplit
@@ -26,9 +28,6 @@ from uuid import UUID
 
 from app.domain.shared.errors import Conflict, ValidationFailed
 from app.domain.shared.value_objects import EmailAddress
-
-#: The website's home page. It always exists and can't be deleted.
-HOME_PATH = "/"
 
 SITE_NAME_MAX = 120
 SHORT_NAME_MAX = 40
@@ -40,19 +39,10 @@ KEYWORDS_MAX = 30
 ALT_MAX = 200
 URL_MAX = 500
 PATH_MAX = 200
-FAQ_MAX = 20
-QUESTION_MAX = 300
-ANSWER_MAX = 2000
-ROBOTS_GROUPS_MAX = 20
-ROBOTS_PATHS_MAX = 50
 SAME_AS_MAX = 10
-PAGES_MAX = 200
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _PAGE_PATH = re.compile(r"^/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$")
-#: robots.txt paths: a leading slash, then URL characters plus the ``*`` and ``$`` wildcards.
-_ROBOTS_PATH = re.compile(r"^/[A-Za-z0-9._~!&'()+,;=:@%/*$-]*$")
-_USER_AGENT = re.compile(r"^[A-Za-z0-9*._-]{1,64}$")
 _TWITTER = re.compile(r"^@[A-Za-z0-9_]{1,15}$")
 _LOCALE = re.compile(r"^[a-z]{2}_[A-Z]{2}$")
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
@@ -75,17 +65,21 @@ class ChangeFrequency(StrEnum):
 class SeoApp(StrEnum):
     """Which public front door a page belongs to.
 
-    ``website`` is the marketing site (``mas.ng``). ``school_app`` is the school app
-    (``app.mas.ng``), where only the signed-out pages can be found by search engines: everything
-    else needs an account, so it is never listed or indexed.
+    Only ``school_app`` (``app.mas.ng``) is managed here: its signed-out pages are the only ones
+    search engines can reach. The marketing site keeps the metadata it ships with.
     """
 
-    WEBSITE = "website"
     SCHOOL_APP = "school_app"
 
 
-#: The school app's pages that anyone can open without an account, and so may be indexed.
-SCHOOL_APP_PUBLIC_PATHS: tuple[str, ...] = ("/register", "/sign-in")
+#: The school app's pages that anyone can open without an account, and so may be indexed,
+#: by the slug the public API names them with.
+SCHOOL_APP_PAGES: dict[str, str] = {"register": "/register", "sign-in": "/sign-in"}
+SCHOOL_APP_PUBLIC_PATHS: tuple[str, ...] = tuple(SCHOOL_APP_PAGES.values())
+
+
+def slug_for(path: str) -> str:
+    return next(slug for slug, p in SCHOOL_APP_PAGES.items() if p == path)
 
 
 def seo_app(value: str) -> SeoApp:
@@ -190,87 +184,6 @@ def keywords(values: Iterable[str], *, field: str = "keywords") -> tuple[str, ..
 
 
 @dataclass(frozen=True, slots=True)
-class FaqItem:
-    question: str
-    answer: str
-
-    @classmethod
-    def of(cls, question: str, answer: str) -> FaqItem:
-        return cls(
-            question=_text(question, field="faq", max_len=QUESTION_MAX, required=True),
-            answer=_text(answer, field="faq", max_len=ANSWER_MAX, required=True, multiline=True),
-        )
-
-
-def faq(items: Iterable[tuple[str, str]]) -> tuple[FaqItem, ...]:
-    out = tuple(FaqItem.of(q, a) for q, a in items)
-    if len(out) > FAQ_MAX:
-        raise ValidationFailed(f"Use at most {FAQ_MAX} questions.", details={"field": "faq"})
-    if len({item.question.lower() for item in out}) != len(out):
-        raise ValidationFailed("Each question must be different.", details={"field": "faq"})
-    return out
-
-
-@dataclass(frozen=True, slots=True)
-class RobotsRule:
-    """One group in robots.txt: which crawler, and which paths it may and may not fetch."""
-
-    user_agent: str
-    allow: tuple[str, ...] = ()
-    disallow: tuple[str, ...] = ()
-
-    @classmethod
-    def of(
-        cls, user_agent: str, allow: Iterable[str] = (), disallow: Iterable[str] = ()
-    ) -> RobotsRule:
-        agent = user_agent.strip()
-        if not _USER_AGENT.match(agent):
-            raise ValidationFailed(
-                "Name a crawler, like * or Googlebot.", details={"field": "robots_rules"}
-            )
-        return cls(
-            user_agent=agent,
-            allow=_robots_paths(allow),
-            disallow=_robots_paths(disallow),
-        )
-
-
-def _robots_paths(values: Iterable[str]) -> tuple[str, ...]:
-    out: list[str] = []
-    for raw in values:
-        path = raw.strip()
-        if not path:
-            continue
-        if len(path) > PATH_MAX or not _ROBOTS_PATH.match(path):
-            raise ValidationFailed(
-                "Robots paths start with / (wildcards * and $ are allowed).",
-                details={"field": "robots_rules"},
-            )
-        if path not in out:
-            out.append(path)
-    if len(out) > ROBOTS_PATHS_MAX:
-        raise ValidationFailed(
-            f"Use at most {ROBOTS_PATHS_MAX} paths per crawler.",
-            details={"field": "robots_rules"},
-        )
-    return tuple(out)
-
-
-def robots_rules(rules: Iterable[RobotsRule]) -> tuple[RobotsRule, ...]:
-    out = tuple(rules)
-    if len(out) > ROBOTS_GROUPS_MAX:
-        raise ValidationFailed(
-            f"Use at most {ROBOTS_GROUPS_MAX} crawler groups.", details={"field": "robots_rules"}
-        )
-    agents = [r.user_agent.lower() for r in out]
-    if len(set(agents)) != len(agents):
-        raise ValidationFailed(
-            "Each crawler may appear only once.", details={"field": "robots_rules"}
-        )
-    return out
-
-
-@dataclass(frozen=True, slots=True)
 class Organization:
     """The company behind the site, published as schema.org ``Organization``."""
 
@@ -335,7 +248,6 @@ class SiteSettings:
     application_category: str
     operating_system: str
     indexing_enabled: bool
-    robots_rules: tuple[RobotsRule, ...]
     google_site_verification: str
     bing_site_verification: str
     version: int = 1
@@ -359,7 +271,6 @@ class SiteSettings:
         application_category: str,
         operating_system: str,
         indexing_enabled: bool,
-        robots_rules: Iterable[RobotsRule],
         google_site_verification: str,
         bing_site_verification: str,
         version: int = 1,
@@ -404,7 +315,6 @@ class SiteSettings:
                 operating_system or "Web", field="operating_system", max_len=60, required=True
             ),
             indexing_enabled=indexing_enabled,
-            robots_rules=_robots_rules_list(robots_rules),
             google_site_verification=_pattern(
                 google_site_verification,
                 field="google_site_verification",
@@ -428,10 +338,6 @@ class SiteSettings:
         """Take ``changed``'s values if nobody else saved since ``expected_version``."""
         check_version(self.version, expected_version)
         return replace(changed, version=self.version + 1, updated_at=now, updated_by=actor_id)
-
-
-def _robots_rules_list(rules: Iterable[RobotsRule]) -> tuple[RobotsRule, ...]:
-    return robots_rules(rules)
 
 
 def check_version(current: int, expected: int) -> None:
@@ -467,7 +373,6 @@ class PageContent:
     change_frequency: ChangeFrequency = ChangeFrequency.MONTHLY
     #: 0.0 to 1.0 in steps of 0.1, kept as tenths so it never drifts.
     priority_tenths: int = 5
-    faq: tuple[FaqItem, ...] = field(default=())
 
     @classmethod
     def build(
@@ -489,7 +394,6 @@ class PageContent:
         in_sitemap: bool = True,
         change_frequency: str = ChangeFrequency.MONTHLY.value,
         priority: float = 0.5,
-        faq_items: Iterable[tuple[str, str]] = (),
     ) -> PageContent:
         tenths = round(priority * 10)
         if not 0 <= tenths <= 10 or abs(priority * 10 - tenths) > 1e-6:
@@ -531,7 +435,6 @@ class PageContent:
             in_sitemap=in_sitemap,
             change_frequency=frequency,
             priority_tenths=tenths,
-            faq=faq(faq_items),
         )
 
     @property
@@ -548,7 +451,7 @@ class PageSeo:
     created_at: datetime
     updated_at: datetime
     updated_by: UUID | None = None
-    app: SeoApp = SeoApp.WEBSITE
+    app: SeoApp = SeoApp.SCHOOL_APP
 
     @classmethod
     def create(
@@ -559,10 +462,10 @@ class PageSeo:
         content: PageContent,
         actor_id: UUID,
         now: datetime,
-        app: SeoApp = SeoApp.WEBSITE,
+        app: SeoApp = SeoApp.SCHOOL_APP,
     ) -> PageSeo:
         cleaned = page_path(path)
-        if app is SeoApp.SCHOOL_APP and cleaned not in SCHOOL_APP_PUBLIC_PATHS:
+        if cleaned not in SCHOOL_APP_PUBLIC_PATHS:
             raise ValidationFailed(
                 "In the school app only the sign-in and register pages are public: "
                 + ", ".join(SCHOOL_APP_PUBLIC_PATHS)
@@ -580,34 +483,26 @@ class PageSeo:
             app=app,
         )
 
-    @property
-    def is_home(self) -> bool:
-        return self.app is SeoApp.WEBSITE and self.path == HOME_PATH
-
     def revise(
         self, content: PageContent, *, expected_version: int, actor_id: UUID, now: datetime
     ) -> PageSeo:
         check_version(self.version, expected_version)
-        if self.is_home and not content.index:
-            raise ValidationFailed(
-                "The home page can't be hidden from search engines here. To hide the whole "
-                "site, turn off indexing in the site settings.",
-                details={"field": "index"},
-            )
         return replace(
             self, content=content, version=self.version + 1, updated_at=now, updated_by=actor_id
         )
 
+    @property
+    def slug(self) -> str:
+        return slug_for(self.path)
+
     def ensure_deletable(self, *, expected_version: int) -> None:
         check_version(self.version, expected_version)
-        if self.is_home:
-            raise ValidationFailed("The home page can't be deleted.", details={"field": "path"})
 
 
 # ---- defaults ------------------------------------------------------------------------------
 
-#: What the public site said before SEO moved to the console (landing page refresh, Dec 2026).
-#: Migration 0043 seeds the same values; the public API falls back to these if the row is gone.
+#: The product's search text (landing page refresh, Dec 2026). Migration 0043 seeds the same
+#: values; the public API falls back to these if the settings row is gone.
 DEFAULT_DESCRIPTION = (
     "School management software built for Nigerian schools. Report cards, CBT, attendance "
     "alerts to parents, fees with online payment, WAEC and NECO entries, timetables and "
@@ -657,18 +552,8 @@ def default_site() -> SiteSettings:
         application_category="EducationalApplication",
         operating_system="Web",
         indexing_enabled=True,
-        robots_rules=[RobotsRule.of("*", allow=["/"], disallow=["/api/", "/login", "/register"])],
         google_site_verification="",
         bing_site_verification="",
-    )
-
-
-def default_home_content() -> PageContent:
-    return PageContent.build(
-        title="MA-SMS — Multi-Academy School Management System",
-        description=DEFAULT_DESCRIPTION,
-        change_frequency=ChangeFrequency.WEEKLY.value,
-        priority=1.0,
     )
 
 

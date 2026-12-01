@@ -1,4 +1,4 @@
-"""Rules for the public website's search and social metadata."""
+"""Rules for the school app's search and social metadata, and the public SEO block."""
 
 from __future__ import annotations
 
@@ -11,15 +11,12 @@ from uuid import uuid4
 import pytest
 
 from app.domain.seo.seo import (
-    HOME_PATH,
     SCHOOL_APP_PUBLIC_PATHS,
-    ChangeFrequency,
     Organization,
     PageContent,
     PageSeo,
-    RobotsRule,
     SeoApp,
-    default_home_content,
+    SiteSettings,
     default_school_pages,
     default_site,
     keywords,
@@ -27,7 +24,9 @@ from app.domain.seo.seo import (
     url,
 )
 from app.domain.shared.errors import Conflict, ValidationFailed
-from app.use_cases.seo.seo import etag_for, public_document
+from app.use_cases.seo.seo import etag_for, index_body, page_body
+
+BASE = "https://app.mas.ng"
 
 NOW = datetime(2026, 12, 1, 12, tzinfo=UTC)
 ROOT = Path(__file__).resolve().parents[3]
@@ -50,14 +49,6 @@ def test_the_seed_and_the_fallback_say_the_same_thing() -> None:
     assert site.default_description == m._DESCRIPTION
     assert list(site.default_keywords) == m._KEYWORDS
     assert site.organization.logo_url == m._ORGANIZATION["logo_url"]
-    assert [
-        {"user_agent": r.user_agent, "allow": list(r.allow), "disallow": list(r.disallow)}
-        for r in site.robots_rules
-    ] == m._ROBOTS
-    home = default_home_content()
-    assert home.title == m._NAME
-    assert home.priority == 1.0
-    assert home.change_frequency is ChangeFrequency.WEEKLY
     seeded = {
         path: (title, description, tenths)
         for _, app, path, title, description, _f, tenths in m._PAGES
@@ -79,9 +70,9 @@ def test_school_app_pages_are_limited_to_its_public_pages() -> None:
         now=NOW,
     )
     assert page.path == "/sign-in"
-    assert not page.is_home
+    assert page.slug == "sign-in"
     page.ensure_deletable(expected_version=1)
-    for path in ("/", "/fees"):
+    for path in ("/", "/fees", "/pricing"):
         with pytest.raises(ValidationFailed):
             PageSeo.create(
                 id=uuid4(),
@@ -141,17 +132,6 @@ def test_keywords_are_trimmed_and_deduplicated() -> None:
         keywords([f"k{i}" for i in range(31)])
 
 
-def test_robots_rules() -> None:
-    rule = RobotsRule.of("Googlebot", allow=["/", "/"], disallow=["/api/", "/*.pdf$"])
-    assert rule.allow == ("/",)
-    assert rule.disallow == ("/api/", "/*.pdf$")
-    for agent in ("", "Google bot", "x" * 65):
-        with pytest.raises(ValidationFailed):
-            RobotsRule.of(agent)
-    with pytest.raises(ValidationFailed):
-        RobotsRule.of("*", disallow=["api/"])
-
-
 def test_organization() -> None:
     org = Organization.of(
         name=" MA-SMS ",
@@ -170,18 +150,15 @@ def test_organization() -> None:
 
 
 def test_page_content_rules() -> None:
-    content = PageContent.build(title="  Pricing  ", priority=0.8, faq_items=[("Q?", "A\nB")])
-    assert content.title == "Pricing"
+    content = PageContent.build(title="  Register  ", priority=0.8)
+    assert content.title == "Register"
     assert content.priority_tenths == 8
-    assert content.faq[0].answer == "A\nB"  # answers keep their line breaks
     for bad in (
         {"priority": 1.1},
         {"priority": 0.25},
         {"change_frequency": "fortnightly"},
         {"twitter_card": "player"},
         {"index": False, "in_sitemap": True},
-        {"faq_items": [("Q?", "")]},
-        {"faq_items": [(f"Q{i}?", "A") for i in range(21)]},
     ):
         with pytest.raises(ValidationFailed):
             PageContent.build(title="Pricing", **bad)  # type: ignore[arg-type]
@@ -189,11 +166,11 @@ def test_page_content_rules() -> None:
         PageContent.build(title="   ")
 
 
-def _page(path: str = "/pricing", **content: object) -> PageSeo:
+def _page(path: str = "/register", **content: object) -> PageSeo:
     return PageSeo.create(
         id=uuid4(),
         path=path,
-        content=PageContent.build(title="Pricing", **content),  # type: ignore[arg-type]
+        content=PageContent.build(title="Register", **content),  # type: ignore[arg-type]
         actor_id=uuid4(),
         now=NOW,
     )
@@ -220,52 +197,87 @@ def test_versions_stop_lost_updates() -> None:
         changed.revise(site, expected_version=1, actor_id=uuid4(), now=NOW)
 
 
-def test_the_home_page_stays() -> None:
-    home = _page(HOME_PATH)
-    with pytest.raises(ValidationFailed):
-        home.ensure_deletable(expected_version=1)
-    with pytest.raises(ValidationFailed):
-        home.revise(
-            PageContent.build(title="Home", index=False, in_sitemap=False),
-            expected_version=1,
-            actor_id=uuid4(),
-            now=NOW,
-        )
-    _page().ensure_deletable(expected_version=1)
+def _hidden(site: SiteSettings) -> SiteSettings:
+    """A copy of the settings with search engines turned away."""
+    values = {f: getattr(site, f) for f in site.__dataclass_fields__}
+    return SiteSettings.build(**{**values, "indexing_enabled": False})
 
 
-def test_public_document_applies_fallbacks_and_the_site_switch() -> None:
+def test_the_seo_block_applies_fallbacks() -> None:
     site = default_site()
-    page = _page(og_title="Plans for every school", og_image_alt="")
-    doc = public_document(site, [page])
-    [rendered] = doc["pages"]
-    assert rendered["description"] == site.default_description
-    assert rendered["keywords"] == list(site.default_keywords)
-    assert rendered["open_graph"]["title"] == "Plans for every school"
-    assert rendered["twitter"]["title"] == "Plans for every school"
-    assert rendered["open_graph"]["image_alt"] == site.default_og_image_alt
-    assert rendered["sitemap"]["include"] is True
-    assert doc["updated_at"] == NOW.isoformat()
+    page = _page(og_title="Start your free trial", og_image_alt="")
+    body = page_body(site, page, base=BASE, trial_days=30)
+    assert body["data"] == {
+        "slug": "register",
+        "path": "/register",
+        "url": f"{BASE}/register",
+        "trialDays": 30,
+    }
+    seo = body["seo"]
+    assert seo["metaTitle"] == "Register"
+    assert seo["metaDescription"] == site.default_description
+    assert seo["keywords"] == list(site.default_keywords)
+    assert seo["canonicalUrl"] == f"{BASE}/register"
+    assert seo["ogTitle"] == "Start your free trial"
+    assert seo["twitterTitle"] == "Start your free trial"
+    assert seo["ogImage"] is None
+    assert seo["ogImageAlt"] == site.default_og_image_alt
+    assert seo["noIndex"] is False
+    assert seo["verification"] == {"google": None, "bing": None}
+    assert seo["updatedAt"] == NOW.isoformat()
 
-    hidden = site.revise(
-        type(site).build(
-            **{
-                **{f: getattr(site, f) for f in site.__dataclass_fields__},
-                "indexing_enabled": False,
-            }
-        ),
-        expected_version=1,
-        actor_id=uuid4(),
-        now=NOW,
-    )
-    off = public_document(hidden, [page])["pages"][0]
-    assert off["robots"] == {"index": False, "follow": False}
-    assert off["sitemap"]["include"] is False
+    sign_in = page_body(site, _page("/sign-in"), base=BASE, trial_days=30)
+    assert "trialDays" not in sign_in["data"]
+
+    moved = _page(canonical_url="/register", og_image_url="https://cdn.mas.ng/og.png")
+    seo = page_body(site, moved, base=BASE, trial_days=30)["seo"]
+    assert seo["canonicalUrl"] == f"{BASE}/register"
+    assert seo["ogImage"] == "https://cdn.mas.ng/og.png"
+
+
+def test_the_schema_is_valid_json_ld_built_from_settings() -> None:
+    site = default_site()
+    graph = page_body(site, _page(), base=BASE, trial_days=30)["seo"]["schema"]
+    assert graph["@context"] == "https://schema.org"
+    org, app, web_page = graph["@graph"]
+    assert org == {
+        "@type": "Organization",
+        "@id": f"{BASE}/#organization",
+        "name": "MA-SMS",
+        "logo": f"{BASE}/ma-sms-logo.png",
+    }
+    assert app["@type"] == "SoftwareApplication"
+    assert app["installUrl"] == f"{BASE}/register"
+    assert app["publisher"] == {"@id": f"{BASE}/#organization"}
+    assert web_page["@id"] == f"{BASE}/register#webpage"
+    assert web_page["inLanguage"] == "en-NG"
+    assert web_page["dateModified"] == NOW.isoformat()
+
+
+def test_the_switch_hides_every_page() -> None:
+    hidden = _hidden(default_site())
+    seo = page_body(hidden, _page(), base=BASE, trial_days=30)["seo"]
+    assert seo["noIndex"] is True
+    assert seo["noFollow"] is True
+    index = index_body(hidden, [_page()], base=BASE)
+    assert index["data"]["indexingEnabled"] is False
+    assert index["data"]["pages"][0]["noIndex"] is True
+    assert index["data"]["pages"][0]["inSitemap"] is False
+
+
+def test_the_index_lists_pages_in_path_order() -> None:
+    pages = [_page("/sign-in", priority=0.6), _page("/register", priority=0.9)]
+    data = index_body(default_site(), pages, base=BASE)["data"]
+    assert data["baseUrl"] == BASE
+    assert [(p["slug"], p["priority"], p["inSitemap"]) for p in data["pages"]] == [
+        ("register", 0.9, True),
+        ("sign-in", 0.6, True),
+    ]
 
 
 def test_etag_changes_with_content_only() -> None:
-    a = public_document(default_site(), [_page()])
-    b = public_document(default_site(), [_page()])
+    a = page_body(default_site(), _page(), base=BASE, trial_days=30)
+    b = page_body(default_site(), _page(), base=BASE, trial_days=30)
     assert etag_for({"x": 1, "y": [1, 2]}) == etag_for({"y": [1, 2], "x": 1})
-    assert etag_for(a) != etag_for(public_document(default_site(), []))
-    assert etag_for(a) == etag_for(b)  # page ids are not part of the public document
+    assert etag_for(a) == etag_for(b)  # page ids are not part of the public answer
+    assert etag_for(a) != etag_for(page_body(default_site(), _page(), base=BASE, trial_days=14))

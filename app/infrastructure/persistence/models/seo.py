@@ -1,4 +1,6 @@
-"""The public website's search and social metadata. Platform-level: no school owns these rows.
+"""Search and social metadata for the school app's public pages.
+
+Platform-level: no school owns these rows.
 
 Anyone may read them (they end up in public HTML); only platform scope may change them.
 """
@@ -45,7 +47,6 @@ class SeoSiteRow(Base):
     application_category: Mapped[str] = mapped_column(String(64))
     operating_system: Mapped[str] = mapped_column(String(60))
     indexing_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
-    robots_rules: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
     google_site_verification: Mapped[str] = mapped_column(String(100), server_default=text("''"))
     bing_site_verification: Mapped[str] = mapped_column(String(100), server_default=text("''"))
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
@@ -62,7 +63,7 @@ class SeoPageRow(Base):
     __tablename__ = "seo_pages"
 
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
-    app: Mapped[str] = mapped_column(String(16), server_default=text("'website'"))
+    app: Mapped[str] = mapped_column(String(16), server_default=text("'school_app'"))
     path: Mapped[str] = mapped_column(String(200))
     title: Mapped[str] = mapped_column(String(120))
     description: Mapped[str] = mapped_column(String(320), server_default=text("''"))
@@ -80,7 +81,6 @@ class SeoPageRow(Base):
     in_sitemap: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     change_frequency: Mapped[str] = mapped_column(String(8))
     priority_tenths: Mapped[int] = mapped_column(SmallInteger)
-    faq: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -91,7 +91,7 @@ class SeoPageRow(Base):
             "path ~ '^/([a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*)?$'", name="path_shape"
         ),
         UniqueConstraint("app", "path", name="uq_seo_pages_app_path"),
-        CheckConstraint("app IN ('website', 'school_app')", name="app_known"),
+        CheckConstraint("app = 'school_app'", name="app_known"),
         CheckConstraint(
             "twitter_card IN ('summary', 'summary_large_image')", name="twitter_card_known"
         ),
@@ -103,5 +103,4 @@ class SeoPageRow(Base):
         CheckConstraint("priority_tenths BETWEEN 0 AND 10", name="priority_range"),
         CheckConstraint("NOT in_sitemap OR index", name="sitemap_needs_index"),
         CheckConstraint("version >= 1", name="version_positive"),
-        CheckConstraint("jsonb_typeof(faq) = 'array'", name="faq_is_array"),
     )

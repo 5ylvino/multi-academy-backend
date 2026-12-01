@@ -144,8 +144,9 @@ from app.use_cases.safeguarding.cases import Safeguarding
 from app.use_cases.seo.seo import (
     CreateSeoPage,
     DeleteSeoPage,
-    GetPublicSeo,
+    GetSchoolAppPage,
     GetSeoSettings,
+    ListSchoolAppPages,
     UpdateSeoPage,
     UpdateSiteSeo,
 )
@@ -222,7 +223,8 @@ class UseCases:
     enquiry_counts: EnquiryCounts
     get_enquiry: GetEnquiry
     update_enquiry: UpdateEnquiry
-    public_seo: GetPublicSeo
+    school_app_page: GetSchoolAppPage
+    school_app_pages: ListSchoolAppPages
     seo_settings: GetSeoSettings
     update_site_seo: UpdateSiteSeo
     create_seo_page: CreateSeoPage
@@ -645,7 +647,18 @@ def build_container(
         enquiry_counts=EnquiryCounts(uow_factory=uow),
         get_enquiry=GetEnquiry(uow_factory=uow),
         update_enquiry=UpdateEnquiry(uow_factory=uow, clock=clock),
-        public_seo=GetPublicSeo(uow_factory=uow, cache=cache, clock=clock),
+        school_app_page=GetSchoolAppPage(
+            uow_factory=uow,
+            cache=cache,
+            base_url=settings.school_app_url,
+            trial_days=settings.trial_days,
+        ),
+        school_app_pages=ListSchoolAppPages(
+            uow_factory=uow,
+            cache=cache,
+            base_url=settings.school_app_url,
+            trial_days=settings.trial_days,
+        ),
         seo_settings=GetSeoSettings(uow_factory=uow),
         update_site_seo=UpdateSiteSeo(uow_factory=uow, cache=cache, clock=clock),
         create_seo_page=CreateSeoPage(uow_factory=uow, cache=cache, clock=clock),

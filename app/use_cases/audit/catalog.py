@@ -349,10 +349,10 @@ ACTIONS: MappingProxyType[str, ActionInfo] = MappingProxyType(
         "plan.upserted": ActionInfo("Changed a plan", _PL),
         "enquiry.received": ActionInfo("Received a demo or contact request", _PL),
         "enquiry.updated": ActionInfo("Updated a demo or contact request", _PL),
-        "seo.site_updated": ActionInfo("Changed the website's search settings", _PL),
-        "seo.page_created": ActionInfo("Added search settings for a website page", _PL),
-        "seo.page_updated": ActionInfo("Changed a website page's search settings", _PL),
-        "seo.page_deleted": ActionInfo("Removed a website page's search settings", _PL),
+        "seo.site_updated": ActionInfo("Changed the school app's search settings", _PL),
+        "seo.page_created": ActionInfo("Added search settings for a school app page", _PL),
+        "seo.page_updated": ActionInfo("Changed a school app page's search settings", _PL),
+        "seo.page_deleted": ActionInfo("Removed a school app page's search settings", _PL),
         # The trail itself
         "audit.exported": ActionInfo("Downloaded the activity log", _AU),
     }
