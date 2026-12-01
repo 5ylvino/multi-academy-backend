@@ -52,15 +52,22 @@ membership).
 
 ## Run locally
 
+Run every command from this folder (`platform-api`), not the repository root. You need
+Docker, [uv](https://docs.astral.sh/uv/) and Python 3.12 or 3.13 (uv installs it if missing).
+
 ```bash
+cd platform-api
 uv sync
-cp .env.example .env
+cp .env.example .env                               # works as is for local runs
 docker compose up -d postgres redis
-MASMS_MIGRATION_DATABASE_URL=postgresql+asyncpg://masms_owner:owner@localhost:5432/masms uv run alembic upgrade head
-uv run python -m app.presentation.http            # API on :8000, docs at /docs
-uv run python -m app.presentation.workers.outbox  # delivers emails and other events
+uv run alembic upgrade head                        # uses MASMS_MIGRATION_DATABASE_URL
+uv run python -m app.presentation.http             # API on :8000, docs at /docs
+uv run python -m app.presentation.workers.outbox   # second terminal: prints emails locally
 uv run python -m app.presentation.cli create-platform-user --email you@mas.ng --name "You" --role owner
 ```
+
+Every setting is listed with a comment in [.env.example](./.env.example). Values marked
+`[prod]` are required in production.
 
 Or everything in containers: `docker compose up --build`.
 

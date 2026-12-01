@@ -5,7 +5,9 @@ of every task** (what changed, what's next, any new decision). Keep it short and
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
 Last updated: 1 Dec 2026. PR #1 is merged to `main` after a production review; the frontend
-(web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added.
+(web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added. `platform-api/.env.example` now lists every
+setting with a comment and works as is for a local run; migrations read `MASMS_MIGRATION_DATABASE_URL`
+from `.env` too.
 Next: hosting platform-api (owner's decision). **Production deploys are off** (see section 5).
 
 ---

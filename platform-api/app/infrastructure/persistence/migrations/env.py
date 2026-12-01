@@ -17,10 +17,9 @@ target_metadata = Base.metadata
 
 
 def _url() -> str:
-    return (
-        os.environ.get("MASMS_MIGRATION_DATABASE_URL")
-        or get_settings().database_url.get_secret_value()
-    )
+    settings = get_settings()
+    configured = settings.migration_database_url or settings.database_url
+    return os.environ.get("MASMS_MIGRATION_DATABASE_URL") or configured.get_secret_value()
 
 
 def run_migrations_offline() -> None:

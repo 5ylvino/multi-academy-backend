@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     database_url: SecretStr = SecretStr(
         "postgresql+asyncpg://masms_app:masms_app@localhost:5432/masms"
     )
+    #: The owner role that ``alembic upgrade`` connects as. Only migrations read it.
+    migration_database_url: SecretStr | None = None
     database_read_url: SecretStr | None = None
     #: The owner console's role (``masms_console``): the only one that can reach the console
     #: schema and lift tenant isolation for platform-wide work. Unset in development, the app
