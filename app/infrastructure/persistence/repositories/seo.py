@@ -14,6 +14,7 @@ from app.domain.seo.seo import (
     PageContent,
     PageSeo,
     RobotsRule,
+    SeoApp,
     SiteSettings,
     TwitterCard,
 )
@@ -99,6 +100,7 @@ def _site_values(s: SiteSettings) -> dict[str, Any]:
 def _page_to_domain(r: SeoPageRow) -> PageSeo:
     return PageSeo(
         id=r.id,
+        app=SeoApp(r.app),
         path=r.path,
         content=PageContent(
             title=r.title,
@@ -169,7 +171,11 @@ class SqlSeoRepository:
         )
 
     async def list_pages(self) -> list[PageSeo]:
-        rows = (await self._s.scalars(select(SeoPageRow).order_by(SeoPageRow.path))).all()
+        rows = (
+            await self._s.scalars(
+                select(SeoPageRow).order_by(SeoPageRow.app.desc(), SeoPageRow.path)
+            )
+        ).all()
         return [_page_to_domain(r) for r in rows]
 
     async def get_page(self, page_id: UUID, *, for_update: bool = False) -> PageSeo | None:
@@ -179,8 +185,10 @@ class SqlSeoRepository:
         row = await self._s.scalar(stmt)
         return _page_to_domain(row) if row else None
 
-    async def path_taken(self, path: str) -> bool:
-        found = await self._s.scalar(select(SeoPageRow.id).where(SeoPageRow.path == path))
+    async def path_taken(self, app: SeoApp, path: str) -> bool:
+        found = await self._s.scalar(
+            select(SeoPageRow.id).where(SeoPageRow.app == app.value, SeoPageRow.path == path)
+        )
         return found is not None
 
     async def count_pages(self) -> int:
@@ -190,6 +198,7 @@ class SqlSeoRepository:
         await self._s.execute(
             insert(SeoPageRow).values(
                 id=page.id,
+                app=page.app.value,
                 path=page.path,
                 version=page.version,
                 created_at=page.created_at,

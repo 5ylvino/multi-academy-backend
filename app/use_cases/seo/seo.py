@@ -33,6 +33,7 @@ from app.domain.seo.seo import (
     SiteSettings,
     default_home_content,
     default_site,
+    seo_app,
 )
 from app.domain.shared.errors import Conflict, NotFound, ValidationFailed
 from app.domain.shared.ids import new_id
@@ -139,6 +140,7 @@ class SiteView:
 @dataclass(frozen=True, slots=True)
 class PageView:
     id: UUID
+    app: str
     path: str
     title: str
     description: str
@@ -167,6 +169,7 @@ class PageView:
         c = p.content
         return cls(
             id=p.id,
+            app=p.app.value,
             path=p.path,
             title=c.title,
             description=c.description,
@@ -228,7 +231,7 @@ def public_document(site: SiteSettings, pages: Sequence[PageSeo]) -> dict[str, A
     origin. An empty image means "use the site's generated social card".
     """
     rendered: list[dict[str, Any]] = []
-    for page in sorted(pages, key=lambda p: p.path):
+    for page in sorted(pages, key=lambda p: (p.app.value != "website", p.app.value, p.path)):
         c = page.content
         description = c.description or site.default_description
         og_title = c.og_title or c.title
@@ -236,6 +239,7 @@ def public_document(site: SiteSettings, pages: Sequence[PageSeo]) -> dict[str, A
         index = c.index and site.indexing_enabled
         rendered.append(
             {
+                "app": page.app.value,
                 "path": page.path,
                 "title": c.title,
                 "description": description,
@@ -331,7 +335,7 @@ class GetPublicSeo:
         async with self._uow_factory(Scope.registry(), read_only=True) as uow:
             site = await uow.seo.get_site() or default_site()
             pages = await uow.seo.list_pages()
-        if not any(p.path == HOME_PATH for p in pages):
+        if not any(p.is_home for p in pages):
             # Never publish a site without its home page, even if someone removed the row.
             now = self._clock.now()
             pages = [
@@ -524,6 +528,7 @@ class PageContentInput:
 class CreateSeoPageCommand:
     path: str
     content: PageContentInput
+    app: str = "website"
 
 
 class CreateSeoPage:
@@ -537,13 +542,14 @@ class CreateSeoPage:
         actor.require("seo:write")
         page = PageSeo.create(
             id=new_id(),
+            app=seo_app(cmd.app),
             path=cmd.path,
             content=cmd.content.build(),
             actor_id=actor.user_id,
             now=self._clock.now(),
         )
         async with self._uow_factory(Scope.platform_wide()) as uow:
-            if await uow.seo.path_taken(page.path):
+            if await uow.seo.path_taken(page.app, page.path):
                 raise Conflict(
                     "That page already has its settings. Open it from the list instead.",
                     code="seo_page_exists",
@@ -562,6 +568,7 @@ class CreateSeoPage:
                     target_type="seo_page",
                     target_id=page.id,
                     tenant_id=None,
+                    app=page.app.value,
                     path=page.path,
                 )
             )
@@ -605,6 +612,7 @@ class UpdateSeoPage:
                     target_type="seo_page",
                     target_id=after.id,
                     tenant_id=None,
+                    app=after.app.value,
                     path=after.path,
                     changes=audit.changes(
                         _audit_shape(PageView.of(before)), _audit_shape(PageView.of(after))
@@ -637,6 +645,7 @@ class DeleteSeoPage:
                     target_type="seo_page",
                     target_id=page.id,
                     tenant_id=None,
+                    app=page.app.value,
                     path=page.path,
                     snapshot=_audit_shape(PageView.of(page)),
                 )

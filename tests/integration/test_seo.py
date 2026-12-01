@@ -289,3 +289,71 @@ async def test_auditors_read_and_schools_are_kept_out(
             )
     finally:
         await conn.close()
+
+
+async def test_school_app_sign_in_and_register_pages(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    owner = await platform_session(client, container, ["owner"])
+    register = await client.post(
+        "/api/v1/platform/seo/pages",
+        headers=bearer(owner),
+        json={
+            "app": "school_app",
+            "path": "/register",
+            "title": "Register your school — free trial | MA-SMS",
+            "description": "Start your school's free trial.",
+            "priority": 0.9,
+        },
+    )
+    assert register.status_code == 201, register.text
+    assert register.json()["app"] == "school_app"
+    # The website may have its own /register page: paths are unique per app.
+    website = await client.post(
+        "/api/v1/platform/seo/pages",
+        headers=bearer(owner),
+        json={"path": "/register", "title": "Register", "index": False, "in_sitemap": False},
+    )
+    assert website.status_code == 201, website.text
+    assert website.json()["app"] == "website"
+    again = await client.post(
+        "/api/v1/platform/seo/pages",
+        headers=bearer(owner),
+        json={"app": "school_app", "path": "/register", "title": "Again"},
+    )
+    assert again.status_code == 409
+
+    # Everything else in the school app needs an account, so it can't be listed.
+    for path in ("/", "/fees", "/people"):
+        private = await client.post(
+            "/api/v1/platform/seo/pages",
+            headers=bearer(owner),
+            json={"app": "school_app", "path": path, "title": "Private"},
+        )
+        assert private.status_code == 422, (path, private.text)
+    unknown = await client.post(
+        "/api/v1/platform/seo/pages",
+        headers=bearer(owner),
+        json={"app": "parents", "path": "/x", "title": "X"},
+    )
+    assert unknown.status_code == 422
+
+    doc = (await client.get("/api/v1/seo")).json()
+    PublicSeoResponse.model_validate(doc)
+    assert [(p["app"], p["path"]) for p in doc["pages"]] == [
+        ("website", "/"),
+        ("website", "/register"),
+        ("school_app", "/register"),
+    ]
+    school = doc["pages"][2]
+    assert school["sitemap"] == {"include": True, "change_frequency": "monthly", "priority": 0.9}
+    assert school["keywords"] == doc["site"]["keywords"]
+    assert "school app" in doc["site"]["keywords"]
+
+    # The school app's register page is not "the home page": it can be deleted.
+    deleted = await client.delete(
+        f"/api/v1/platform/seo/pages/{register.json()['id']}",
+        headers=bearer(owner),
+        params={"version": 1},
+    )
+    assert deleted.status_code == 204

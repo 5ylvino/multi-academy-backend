@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Protocol
 from uuid import UUID
 
-from app.domain.seo.seo import PageSeo, SiteSettings
+from app.domain.seo.seo import PageSeo, SeoApp, SiteSettings
 
 
 class SeoRepository(Protocol):
@@ -16,12 +16,12 @@ class SeoRepository(Protocol):
         ...
 
     async def list_pages(self) -> list[PageSeo]:
-        """Every page, ordered by path."""
+        """Every page, ordered by app and path."""
         ...
 
     async def get_page(self, page_id: UUID, *, for_update: bool = False) -> PageSeo | None: ...
 
-    async def path_taken(self, path: str) -> bool: ...
+    async def path_taken(self, app: SeoApp, path: str) -> bool: ...
 
     async def count_pages(self) -> int: ...
 

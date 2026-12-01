@@ -59,7 +59,7 @@ async def public_seo(request: Request, uc: UseCasesDep) -> Response:
     last `ETag` to get a `304` when nothing changed."""
     document = await uc.public_seo()
     etag = f'"{document.etag}"'
-    headers = {"ETag": etag, "Cache-Control": PUBLIC_CACHE_CONTROL, "Vary": "Accept-Encoding"}
+    headers = {"ETag": etag, "Cache-Control": PUBLIC_CACHE_CONTROL}
     if _matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     return JSONResponse(document.body, headers=headers)
@@ -138,7 +138,7 @@ async def create_seo_page(
     body: CreateSeoPageRequest, principal: PlatformPrincipal, uc: UseCasesDep
 ) -> SeoPageResponse:
     view = await uc.create_seo_page(
-        principal, CreateSeoPageCommand(path=body.path, content=_content(body))
+        principal, CreateSeoPageCommand(path=body.path, content=_content(body), app=body.app)
     )
     return SeoPageResponse.model_validate(view)
 

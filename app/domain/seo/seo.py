@@ -27,7 +27,7 @@ from uuid import UUID
 from app.domain.shared.errors import Conflict, ValidationFailed
 from app.domain.shared.value_objects import EmailAddress
 
-#: The site's home page. It always exists and can't be deleted.
+#: The website's home page. It always exists and can't be deleted.
 HOME_PATH = "/"
 
 SITE_NAME_MAX = 120
@@ -70,6 +70,29 @@ class ChangeFrequency(StrEnum):
     MONTHLY = "monthly"
     YEARLY = "yearly"
     NEVER = "never"
+
+
+class SeoApp(StrEnum):
+    """Which public front door a page belongs to.
+
+    ``website`` is the marketing site (``mas.ng``). ``school_app`` is the school app
+    (``app.mas.ng``), where only the signed-out pages can be found by search engines: everything
+    else needs an account, so it is never listed or indexed.
+    """
+
+    WEBSITE = "website"
+    SCHOOL_APP = "school_app"
+
+
+#: The school app's pages that anyone can open without an account, and so may be indexed.
+SCHOOL_APP_PUBLIC_PATHS: tuple[str, ...] = ("/register", "/sign-in")
+
+
+def seo_app(value: str) -> SeoApp:
+    try:
+        return SeoApp(value)
+    except ValueError as exc:
+        raise ValidationFailed("Unknown app.", details={"field": "app"}) from exc
 
 
 class TwitterCard(StrEnum):
@@ -525,26 +548,47 @@ class PageSeo:
     created_at: datetime
     updated_at: datetime
     updated_by: UUID | None = None
+    app: SeoApp = SeoApp.WEBSITE
 
     @classmethod
     def create(
-        cls, *, id: UUID, path: str, content: PageContent, actor_id: UUID, now: datetime
+        cls,
+        *,
+        id: UUID,
+        path: str,
+        content: PageContent,
+        actor_id: UUID,
+        now: datetime,
+        app: SeoApp = SeoApp.WEBSITE,
     ) -> PageSeo:
+        cleaned = page_path(path)
+        if app is SeoApp.SCHOOL_APP and cleaned not in SCHOOL_APP_PUBLIC_PATHS:
+            raise ValidationFailed(
+                "In the school app only the sign-in and register pages are public: "
+                + ", ".join(SCHOOL_APP_PUBLIC_PATHS)
+                + ".",
+                details={"field": "path"},
+            )
         return cls(
             id=id,
-            path=page_path(path),
+            path=cleaned,
             content=content,
             version=1,
             created_at=now,
             updated_at=now,
             updated_by=actor_id,
+            app=app,
         )
+
+    @property
+    def is_home(self) -> bool:
+        return self.app is SeoApp.WEBSITE and self.path == HOME_PATH
 
     def revise(
         self, content: PageContent, *, expected_version: int, actor_id: UUID, now: datetime
     ) -> PageSeo:
         check_version(self.version, expected_version)
-        if self.path == HOME_PATH and not content.index:
+        if self.is_home and not content.index:
             raise ValidationFailed(
                 "The home page can't be hidden from search engines here. To hide the whole "
                 "site, turn off indexing in the site settings.",
@@ -556,7 +600,7 @@ class PageSeo:
 
     def ensure_deletable(self, *, expected_version: int) -> None:
         check_version(self.version, expected_version)
-        if self.path == HOME_PATH:
+        if self.is_home:
             raise ValidationFailed("The home page can't be deleted.", details={"field": "path"})
 
 
@@ -569,8 +613,19 @@ DEFAULT_DESCRIPTION = (
     "alerts to parents, fees with online payment, WAEC and NECO entries, timetables and "
     "payroll, from Creche to SS3."
 )
+SCHOOL_REGISTER_DESCRIPTION = (
+    "Register your school on MA-SMS and start a free trial. Set up Creche to SS3, report cards, "
+    "CBT, attendance alerts to parents and fees in naira in minutes."
+)
+SCHOOL_SIGN_IN_DESCRIPTION = (
+    "Sign in to your school's MA-SMS portal: staff, parents and students in one place for "
+    "results, attendance, fees, CBT and messages."
+)
 DEFAULT_KEYWORDS: tuple[str, ...] = (
     "school management system",
+    "school app",
+    "school management app",
+    "school app Nigeria",
     "school management software Nigeria",
     "school portal Nigeria",
     "report card software",
@@ -615,3 +670,21 @@ def default_home_content() -> PageContent:
         change_frequency=ChangeFrequency.WEEKLY.value,
         priority=1.0,
     )
+
+
+def default_school_pages() -> dict[str, PageContent]:
+    """The school app's sign-in and register pages, as seeded by migration 0043."""
+    return {
+        "/register": PageContent.build(
+            title="Register your school — free trial | MA-SMS",
+            description=SCHOOL_REGISTER_DESCRIPTION,
+            change_frequency=ChangeFrequency.MONTHLY.value,
+            priority=0.9,
+        ),
+        "/sign-in": PageContent.build(
+            title="Sign in to your school | MA-SMS",
+            description=SCHOOL_SIGN_IN_DESCRIPTION,
+            change_frequency=ChangeFrequency.YEARLY.value,
+            priority=0.6,
+        ),
+    }

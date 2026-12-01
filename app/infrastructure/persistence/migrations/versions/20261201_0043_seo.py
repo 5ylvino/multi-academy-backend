@@ -36,6 +36,9 @@ _DESCRIPTION = (
 )
 _KEYWORDS = [
     "school management system",
+    "school app",
+    "school management app",
+    "school app Nigeria",
     "school management software Nigeria",
     "school portal Nigeria",
     "report card software",
@@ -61,6 +64,37 @@ _ORGANIZATION = {
 _ROBOTS = [{"user_agent": "*", "allow": ["/"], "disallow": ["/api/", "/login", "/register"]}]
 #: A fixed id so the seed is the same on every database.
 _HOME_ID = "0193a8c0-0000-7000-8000-000000000001"
+_REGISTER_DESCRIPTION = (
+    "Register your school on MA-SMS and start a free trial. Set up Creche to SS3, report cards, "
+    "CBT, attendance alerts to parents and fees in naira in minutes."
+)
+_SIGN_IN_DESCRIPTION = (
+    "Sign in to your school's MA-SMS portal: staff, parents and students in one place for "
+    "results, attendance, fees, CBT and messages."
+)
+#: (id, app, path, title, description, change frequency, priority in tenths). The school app's
+#: signed-out pages are the only ones of it search engines may find.
+_PAGES = [
+    (_HOME_ID, "website", "/", _NAME, _DESCRIPTION, "weekly", 10),
+    (
+        "0193a8c0-0000-7000-8000-000000000002",
+        "school_app",
+        "/register",
+        "Register your school — free trial | MA-SMS",
+        _REGISTER_DESCRIPTION,
+        "monthly",
+        9,
+    ),
+    (
+        "0193a8c0-0000-7000-8000-000000000003",
+        "school_app",
+        "/sign-in",
+        "Sign in to your school | MA-SMS",
+        _SIGN_IN_DESCRIPTION,
+        "yearly",
+        6,
+    ),
+]
 
 
 def _grant(table: str) -> str:
@@ -130,6 +164,7 @@ def upgrade() -> None:
     op.create_table(
         PAGES,
         sa.Column("id", uuid, nullable=False),
+        sa.Column("app", sa.String(length=16), server_default=sa.text("'website'"), nullable=False),
         sa.Column("path", sa.String(length=200), nullable=False),
         sa.Column("title", sa.String(length=120), nullable=False),
         sa.Column("description", sa.String(length=320), server_default=empty, nullable=False),
@@ -175,7 +210,8 @@ def upgrade() -> None:
         sa.CheckConstraint("version >= 1", name=op.f("ck_seo_pages_version_positive")),
         sa.CheckConstraint("jsonb_typeof(faq) = 'array'", name=op.f("ck_seo_pages_faq_is_array")),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_seo_pages")),
-        sa.UniqueConstraint("path", name=op.f("uq_seo_pages_path")),
+        sa.CheckConstraint("app IN ('website', 'school_app')", name=op.f("ck_seo_pages_app_known")),
+        sa.UniqueConstraint("app", "path", name=op.f("uq_seo_pages_app_path")),
     )
     for table in (SITE, PAGES):
         _policies(table)
@@ -212,16 +248,26 @@ def upgrade() -> None:
             updated_at=sa.func.now(),
         )
     )
-    op.execute(
-        sa.text(
-            f"""
-            INSERT INTO {PAGES} (id, path, title, description, twitter_card, change_frequency,
-                                 priority_tenths, created_at, updated_at)
-            VALUES (CAST(:id AS uuid), '/', :title, :description, 'summary_large_image', 'weekly',
-                    10, now(), now())
-            """
-        ).bindparams(id=_HOME_ID, title=_NAME, description=_DESCRIPTION)
+    insert_page = sa.text(
+        f"""
+        INSERT INTO {PAGES} (id, app, path, title, description, twitter_card, change_frequency,
+                             priority_tenths, created_at, updated_at)
+        VALUES (CAST(:id AS uuid), :app, :path, :title, :description, 'summary_large_image',
+                :frequency, :priority, now(), now())
+        """
     )
+    for page_id, app, path, title, description, frequency, priority in _PAGES:
+        op.execute(
+            insert_page.bindparams(
+                id=page_id,
+                app=app,
+                path=path,
+                title=title,
+                description=description,
+                frequency=frequency,
+                priority=priority,
+            )
+        )
 
 
 def downgrade() -> None:

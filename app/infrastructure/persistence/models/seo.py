@@ -16,6 +16,7 @@ from sqlalchemy import (
     Integer,
     SmallInteger,
     String,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -61,7 +62,8 @@ class SeoPageRow(Base):
     __tablename__ = "seo_pages"
 
     id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
-    path: Mapped[str] = mapped_column(String(200), unique=True)
+    app: Mapped[str] = mapped_column(String(16), server_default=text("'website'"))
+    path: Mapped[str] = mapped_column(String(200))
     title: Mapped[str] = mapped_column(String(120))
     description: Mapped[str] = mapped_column(String(320), server_default=text("''"))
     keywords: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'"))
@@ -88,6 +90,8 @@ class SeoPageRow(Base):
         CheckConstraint(
             "path ~ '^/([a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*)?$'", name="path_shape"
         ),
+        UniqueConstraint("app", "path", name="uq_seo_pages_app_path"),
+        CheckConstraint("app IN ('website', 'school_app')", name="app_known"),
         CheckConstraint(
             "twitter_card IN ('summary', 'summary_large_image')", name="twitter_card_known"
         ),

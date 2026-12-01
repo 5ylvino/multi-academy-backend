@@ -12,12 +12,15 @@ import pytest
 
 from app.domain.seo.seo import (
     HOME_PATH,
+    SCHOOL_APP_PUBLIC_PATHS,
     ChangeFrequency,
     Organization,
     PageContent,
     PageSeo,
     RobotsRule,
+    SeoApp,
     default_home_content,
+    default_school_pages,
     default_site,
     keywords,
     page_path,
@@ -55,6 +58,39 @@ def test_the_seed_and_the_fallback_say_the_same_thing() -> None:
     assert home.title == m._NAME
     assert home.priority == 1.0
     assert home.change_frequency is ChangeFrequency.WEEKLY
+    seeded = {
+        path: (title, description, tenths)
+        for _, app, path, title, description, _f, tenths in m._PAGES
+        if app == "school_app"
+    }
+    school = default_school_pages()
+    assert set(school) == set(seeded) == set(SCHOOL_APP_PUBLIC_PATHS)
+    for path, content in school.items():
+        assert (content.title, content.description, content.priority_tenths) == seeded[path]
+
+
+def test_school_app_pages_are_limited_to_its_public_pages() -> None:
+    page = PageSeo.create(
+        id=uuid4(),
+        app=SeoApp.SCHOOL_APP,
+        path="/sign-in/",
+        content=PageContent.build(title="Sign in"),
+        actor_id=uuid4(),
+        now=NOW,
+    )
+    assert page.path == "/sign-in"
+    assert not page.is_home
+    page.ensure_deletable(expected_version=1)
+    for path in ("/", "/fees"):
+        with pytest.raises(ValidationFailed):
+            PageSeo.create(
+                id=uuid4(),
+                app=SeoApp.SCHOOL_APP,
+                path=path,
+                content=PageContent.build(title="Private"),
+                actor_id=uuid4(),
+                now=NOW,
+            )
 
 
 @pytest.mark.parametrize(

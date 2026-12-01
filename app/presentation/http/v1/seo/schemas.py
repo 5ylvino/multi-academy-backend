@@ -12,6 +12,7 @@ from app.presentation.http.v1.schemas import ApiModel
 
 ChangeFrequency = Literal["always", "hourly", "daily", "weekly", "monthly", "yearly", "never"]
 TwitterCard = Literal["summary", "summary_large_image"]
+SeoApp = Literal["website", "school_app"]
 
 _URL = Field(default="", max_length=500, description="https address or a path on the site.")
 
@@ -97,6 +98,9 @@ class PublicSitemap(ApiModel):
 
 
 class PublicPage(ApiModel):
+    app: SeoApp = Field(
+        description="website (the marketing site) or school_app (its sign-in and register pages)."
+    )
     path: str
     title: str = Field(description="The full title, used as is.")
     description: str
@@ -145,6 +149,7 @@ class SiteSeoResponse(ApiModel):
 
 class SeoPageResponse(ApiModel):
     id: UUID
+    app: SeoApp
     path: str
     title: str
     description: str
@@ -215,6 +220,10 @@ class SeoPageContentBody(ApiModel):
 
 
 class CreateSeoPageRequest(SeoPageContentBody):
+    app: SeoApp = Field(
+        default="website",
+        description="school_app accepts only its public pages: /register and /sign-in.",
+    )
     path: str = Field(min_length=1, max_length=200, examples=["/pricing"])
 
 
