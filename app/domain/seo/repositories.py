@@ -1,4 +1,4 @@
-"""Repository port for the public website's search and social metadata."""
+"""Repository port for the school app's search and social metadata."""
 
 from __future__ import annotations
 
@@ -22,8 +22,6 @@ class SeoRepository(Protocol):
     async def get_page(self, page_id: UUID, *, for_update: bool = False) -> PageSeo | None: ...
 
     async def path_taken(self, app: SeoApp, path: str) -> bool: ...
-
-    async def count_pages(self) -> int: ...
 
     async def add_page(self, page: PageSeo) -> None: ...
 

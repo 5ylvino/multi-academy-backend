@@ -15,5 +15,5 @@ def tenant_features(tenant_id: UUID, config_version: int, flags_version: int) ->
     return f"tenant:{tenant_id}:features:c{config_version}:f{flags_version}"
 
 
-#: The public website's search and social metadata (one document for every page).
-SEO_PUBLIC = "seo:public:v1"
+#: The school app public pages search answers (every page and the robots/sitemap index).
+SEO_PUBLIC = "seo:school_app:v2"

@@ -22,7 +22,7 @@ value is missing or unsafe. These checks run when `MASMS_ENVIRONMENT` is `produc
 | `MASMS_TRUSTED_HOSTS` | yes, if `*` | The API's host names, e.g. `["api.mas.ng"]` |
 | `MASMS_TRUSTED_PROXY_HOPS` | | Number of proxies in front of the API (load balancer, CDN), so rate limits see real client IPs |
 | `MASMS_PUBLIC_API_URL` | yes, if not `https://` | Public API address; payment webhooks are sent here |
-| `MASMS_SCHOOL_APP_URL` | | e.g. `https://app.mas.ng`; links in invites and resets |
+| `MASMS_SCHOOL_APP_URL` | | e.g. `https://app.mas.ng`; links in invites and resets, and the canonical addresses and structured data of the school app's public pages |
 | `MASMS_CONSOLE_APP_URL` | | e.g. `https://console.mas.ng`; console reset and enquiry links |
 | `MASMS_EMAIL_PROVIDER=smtp` | yes, if `log` | Real email delivery |
 | `MASMS_SMTP_HOST`, `MASMS_SMTP_PORT`, `MASMS_SMTP_USERNAME`, `MASMS_SMTP_PASSWORD` | host required for smtp | Mail server login (`MASMS_SMTP_STARTTLS=true` by default) |

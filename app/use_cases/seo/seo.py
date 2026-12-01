@@ -1,10 +1,12 @@
-"""Search and social metadata for the public website.
+"""Search and social metadata for the school app's public pages.
 
-The public site reads one document (``GetPublicSeo``) with every page's resolved metadata, the
-site's structured data and its robots rules. It needs no account, is cached in Redis for five
-minutes and dropped from the cache on every change, and carries an ETag so the website and CDNs
-can revalidate cheaply. If Redis is down the document comes from the database; if the settings
-row were ever missing the public site still gets the defaults it shipped with.
+Each public page of the school app (``/register`` and ``/sign-in``) has its own read,
+``GetSchoolAppPage``, which answers the page's data plus an ``seo`` block: the meta title and
+description, canonical address, social image, whether to keep it out of search engines, and its
+schema.org structured data, all resolved on the server. ``ListSchoolAppPages`` gives what the
+school app's robots.txt and sitemap need. Both need no account, are cached in Redis for five
+minutes and dropped from the cache on every change, and carry ETags. If Redis is down the answer
+comes from the database; if the settings row were ever missing the defaults still apply.
 
 Owner-console staff read the raw settings with ``seo:read`` and change them with ``seo:write``.
 Every change is audited and guarded by a version number, so two editors can't overwrite each
@@ -23,40 +25,25 @@ from uuid import UUID
 
 from app.domain.identity.roles import Realm
 from app.domain.seo.seo import (
-    HOME_PATH,
-    PAGES_MAX,
-    FaqItem,
+    SCHOOL_APP_PAGES,
     Organization,
     PageContent,
     PageSeo,
-    RobotsRule,
+    SeoApp,
     SiteSettings,
-    default_home_content,
     default_site,
-    seo_app,
 )
-from app.domain.shared.errors import Conflict, NotFound, ValidationFailed
+from app.domain.shared.errors import Conflict, NotFound
 from app.domain.shared.ids import new_id
 from app.use_cases.shared import audit, cache_keys
 from app.use_cases.shared.ports import Cache, Clock, Scope, UnitOfWorkFactory
 from app.use_cases.shared.principal import Principal
 
-#: The public document is cheap to build, but it is read on every page render of the website.
+#: The public answers are cheap to build, but they are read on every render of those pages.
 PUBLIC_TTL_SECONDS = 300
 
 
 # ---- views ---------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class RobotsRuleView:
-    user_agent: str
-    allow: list[str]
-    disallow: list[str]
-
-    @classmethod
-    def of(cls, r: RobotsRule) -> RobotsRuleView:
-        return cls(user_agent=r.user_agent, allow=list(r.allow), disallow=list(r.disallow))
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,16 +68,6 @@ class OrganizationView:
 
 
 @dataclass(frozen=True, slots=True)
-class FaqView:
-    question: str
-    answer: str
-
-    @classmethod
-    def of(cls, f: FaqItem) -> FaqView:
-        return cls(question=f.question, answer=f.answer)
-
-
-@dataclass(frozen=True, slots=True)
 class SiteView:
     site_name: str
     short_name: str
@@ -105,7 +82,6 @@ class SiteView:
     application_category: str
     operating_system: str
     indexing_enabled: bool
-    robots_rules: list[RobotsRuleView]
     google_site_verification: str
     bing_site_verification: str
     version: int
@@ -128,7 +104,6 @@ class SiteView:
             application_category=s.application_category,
             operating_system=s.operating_system,
             indexing_enabled=s.indexing_enabled,
-            robots_rules=[RobotsRuleView.of(r) for r in s.robots_rules],
             google_site_verification=s.google_site_verification,
             bing_site_verification=s.bing_site_verification,
             version=s.version,
@@ -158,7 +133,6 @@ class PageView:
     in_sitemap: bool
     change_frequency: str
     priority: float
-    faq: list[FaqView]
     version: int
     created_at: datetime
     updated_at: datetime
@@ -187,7 +161,6 @@ class PageView:
             in_sitemap=c.in_sitemap,
             change_frequency=c.change_frequency.value,
             priority=c.priority,
-            faq=[FaqView.of(f) for f in c.faq],
             version=p.version,
             created_at=p.created_at,
             updated_at=p.updated_at,
@@ -217,93 +190,138 @@ def _plain(value: Any) -> Any:
     return value
 
 
-# ---- the public document -------------------------------------------------------------------
+# ---- the public answers ---------------------------------------------------------------------
 
 
 def _iso(at: datetime | None) -> str | None:
     return at.isoformat() if at else None
 
 
-def public_document(site: SiteSettings, pages: Sequence[PageSeo]) -> dict[str, Any]:
-    """Everything the website renders, with each page's fallbacks already applied.
+def _absolute(value: str, base: str) -> str:
+    """A path on the school app (``/og.png``) made absolute; full addresses are kept."""
+    return f"{base}{value}" if value.startswith("/") else value
 
-    An empty ``canonical_url`` means "this page's own address": only the website knows its
-    origin. An empty image means "use the site's generated social card".
+
+def _language(locale: str) -> str:
+    """``en_NG`` as a BCP 47 tag, ``en-NG``."""
+    return locale.replace("_", "-")
+
+
+def structured_data(
+    site: SiteSettings, page: PageSeo, *, base: str, title: str, description: str, url: str
+) -> dict[str, Any]:
+    """schema.org JSON-LD for one page: the company, the school app, and the page itself.
+
+    Built only from validated settings, so an editor can't publish broken or unsafe markup.
     """
-    rendered: list[dict[str, Any]] = []
-    for page in sorted(pages, key=lambda p: (p.app.value != "website", p.app.value, p.path)):
+    org = site.organization
+    organization: dict[str, Any] = {"@type": "Organization", "@id": f"{base}/#organization"}
+    organization["name"] = org.name
+    if org.legal_name:
+        organization["legalName"] = org.legal_name
+    if org.logo_url:
+        organization["logo"] = _absolute(org.logo_url, base)
+    if org.email:
+        organization["email"] = org.email
+    if org.phone:
+        organization["telephone"] = org.phone
+    if org.same_as:
+        organization["sameAs"] = list(org.same_as)
+    application = {
+        "@type": "SoftwareApplication",
+        "@id": f"{base}/#app",
+        "name": site.short_name,
+        "alternateName": site.site_name,
+        "applicationCategory": site.application_category,
+        "operatingSystem": site.operating_system,
+        "url": base,
+        "installUrl": f"{base}{SCHOOL_APP_PAGES['register']}",
+        "description": site.default_description,
+        "publisher": {"@id": f"{base}/#organization"},
+    }
+    web_page = {
+        "@type": "WebPage",
+        "@id": f"{url}#webpage",
+        "url": url,
+        "name": title,
+        "description": description,
+        "inLanguage": _language(site.locale),
+        "about": {"@id": f"{base}/#app"},
+        "publisher": {"@id": f"{base}/#organization"},
+    }
+    if page.updated_at:
+        web_page["dateModified"] = page.updated_at.isoformat()
+    return {"@context": "https://schema.org", "@graph": [organization, application, web_page]}
+
+
+def seo_block(site: SiteSettings, page: PageSeo, *, base: str) -> dict[str, Any]:
+    """The page's search and social metadata with every fallback applied."""
+    c = page.content
+    description = c.description or site.default_description
+    og_title = c.og_title or c.title
+    og_description = c.og_description or description
+    url = _absolute(c.canonical_url, base) if c.canonical_url else f"{base}{page.path}"
+    image = c.og_image_url or site.default_og_image_url
+    index = c.index and site.indexing_enabled
+    return {
+        "metaTitle": c.title,
+        "metaDescription": description,
+        "keywords": list(c.keywords or site.default_keywords),
+        "canonicalUrl": url,
+        "ogTitle": og_title,
+        "ogDescription": og_description,
+        "ogImage": _absolute(image, base) if image else None,
+        "ogImageAlt": c.og_image_alt or site.default_og_image_alt or og_title,
+        "ogSiteName": site.site_name,
+        "ogLocale": site.locale,
+        "twitterCard": c.twitter_card.value,
+        "twitterTitle": c.twitter_title or og_title,
+        "twitterDescription": c.twitter_description or og_description,
+        "twitterSite": site.twitter_site or None,
+        "noIndex": not index,
+        "noFollow": not (c.follow and site.indexing_enabled),
+        "verification": {
+            "google": site.google_site_verification or None,
+            "bing": site.bing_site_verification or None,
+        },
+        "schema": structured_data(
+            site, page, base=base, title=c.title, description=description, url=url
+        ),
+        "updatedAt": _iso(page.updated_at),
+    }
+
+
+def page_body(site: SiteSettings, page: PageSeo, *, base: str, trial_days: int) -> dict[str, Any]:
+    data: dict[str, Any] = {"slug": page.slug, "path": page.path, "url": f"{base}{page.path}"}
+    if page.slug == "register":
+        data["trialDays"] = trial_days
+    return {"data": data, "seo": seo_block(site, page, base=base)}
+
+
+def index_body(site: SiteSettings, pages: Sequence[PageSeo], *, base: str) -> dict[str, Any]:
+    """What the school app's robots.txt and sitemap are built from."""
+    listed = []
+    for page in sorted(pages, key=lambda p: p.path):
         c = page.content
-        description = c.description or site.default_description
-        og_title = c.og_title or c.title
-        og_description = c.og_description or description
         index = c.index and site.indexing_enabled
-        rendered.append(
+        listed.append(
             {
-                "app": page.app.value,
+                "slug": page.slug,
                 "path": page.path,
-                "title": c.title,
-                "description": description,
-                "keywords": list(c.keywords or site.default_keywords),
-                "canonical_url": c.canonical_url,
-                "open_graph": {
-                    "title": og_title,
-                    "description": og_description,
-                    "image_url": c.og_image_url or site.default_og_image_url,
-                    "image_alt": c.og_image_alt or site.default_og_image_alt or og_title,
-                },
-                "twitter": {
-                    "card": c.twitter_card.value,
-                    "title": c.twitter_title or og_title,
-                    "description": c.twitter_description or og_description,
-                },
-                "robots": {"index": index, "follow": c.follow and site.indexing_enabled},
-                "sitemap": {
-                    "include": c.in_sitemap and index,
-                    "change_frequency": c.change_frequency.value,
-                    "priority": c.priority,
-                },
-                "faq": [{"question": f.question, "answer": f.answer} for f in c.faq],
-                "updated_at": _iso(page.updated_at),
+                "url": f"{base}{page.path}",
+                "noIndex": not index,
+                "inSitemap": c.in_sitemap and index,
+                "changeFrequency": c.change_frequency.value,
+                "priority": c.priority,
+                "updatedAt": _iso(page.updated_at),
             }
         )
-    stamps = [at for at in [site.updated_at, *(p.updated_at for p in pages)] if at is not None]
-    org = site.organization
     return {
-        "site": {
-            "site_name": site.site_name,
-            "short_name": site.short_name,
-            "tagline": site.tagline,
-            "description": site.default_description,
-            "keywords": list(site.default_keywords),
-            "locale": site.locale,
-            "twitter_site": site.twitter_site,
-            "og_image_url": site.default_og_image_url,
-            "og_image_alt": site.default_og_image_alt,
-            "organization": {
-                "name": org.name,
-                "legal_name": org.legal_name,
-                "logo_url": org.logo_url,
-                "email": org.email,
-                "phone": org.phone,
-                "same_as": list(org.same_as),
-            },
-            "application": {
-                "category": site.application_category,
-                "operating_system": site.operating_system,
-            },
-            "indexing_enabled": site.indexing_enabled,
-            "robots_rules": [
-                {"user_agent": r.user_agent, "allow": list(r.allow), "disallow": list(r.disallow)}
-                for r in site.robots_rules
-            ],
-            "verification": {
-                "google": site.google_site_verification,
-                "bing": site.bing_site_verification,
-            },
-            "updated_at": _iso(site.updated_at),
-        },
-        "pages": rendered,
-        "updated_at": _iso(max(stamps)) if stamps else None,
+        "data": {
+            "baseUrl": base,
+            "indexingEnabled": site.indexing_enabled,
+            "pages": listed,
+        }
     }
 
 
@@ -313,50 +331,52 @@ def etag_for(body: dict[str, Any]) -> str:
 
 
 @dataclass(frozen=True, slots=True)
-class PublicSeoDocument:
+class PublicAnswer:
     body: dict[str, Any]
     etag: str
 
 
-class GetPublicSeo:
-    def __init__(self, *, uow_factory: UnitOfWorkFactory, cache: Cache, clock: Clock) -> None:
+class _SchoolAppPublic:
+    """Builds every public answer at once and caches them together, so one save drops all."""
+
+    def __init__(
+        self, *, uow_factory: UnitOfWorkFactory, cache: Cache, base_url: str, trial_days: int
+    ) -> None:
         self._uow_factory = uow_factory
         self._cache = cache
-        self._clock = clock
+        self._base = base_url.rstrip("/")
+        self._trial_days = trial_days
 
-    async def __call__(self) -> PublicSeoDocument:
+    async def _answers(self) -> dict[str, Any]:
         cached = await self._cache.get_json(cache_keys.SEO_PUBLIC)
-        if (
-            isinstance(cached, dict)
-            and isinstance(cached.get("etag"), str)
-            and isinstance(cached.get("body"), dict)
-        ):
-            return PublicSeoDocument(body=cached["body"], etag=cached["etag"])
+        if isinstance(cached, dict) and isinstance(cached.get("index"), dict):
+            return cached
         async with self._uow_factory(Scope.registry(), read_only=True) as uow:
             site = await uow.seo.get_site() or default_site()
-            pages = await uow.seo.list_pages()
-        if not any(p.is_home for p in pages):
-            # Never publish a site without its home page, even if someone removed the row.
-            now = self._clock.now()
-            pages = [
-                PageSeo(
-                    id=new_id(),
-                    path=HOME_PATH,
-                    content=default_home_content(),
-                    version=1,
-                    created_at=now,
-                    updated_at=now,
-                ),
-                *pages,
-            ]
-        body = public_document(site, pages)
-        document = PublicSeoDocument(body=body, etag=etag_for(body))
-        await self._cache.set_json(
-            cache_keys.SEO_PUBLIC,
-            {"etag": document.etag, "body": document.body},
-            PUBLIC_TTL_SECONDS,
-        )
-        return document
+            pages = [p for p in await uow.seo.list_pages() if p.app is SeoApp.SCHOOL_APP]
+        answers: dict[str, Any] = {"pages": {}, "index": {}}
+        for page in pages:
+            body = page_body(site, page, base=self._base, trial_days=self._trial_days)
+            answers["pages"][page.slug] = {"body": body, "etag": etag_for(body)}
+        body = index_body(site, pages, base=self._base)
+        answers["index"] = {"body": body, "etag": etag_for(body)}
+        await self._cache.set_json(cache_keys.SEO_PUBLIC, answers, PUBLIC_TTL_SECONDS)
+        return answers
+
+
+class GetSchoolAppPage(_SchoolAppPublic):
+    async def __call__(self, slug: str) -> PublicAnswer:
+        found = (await self._answers())["pages"].get(slug)
+        if not isinstance(found, dict):
+            # Not a public page, or the console removed its settings: it stays out of search.
+            raise NotFound("No search settings for that page.")
+        return PublicAnswer(body=found["body"], etag=found["etag"])
+
+
+class ListSchoolAppPages(_SchoolAppPublic):
+    async def __call__(self) -> PublicAnswer:
+        found = (await self._answers())["index"]
+        return PublicAnswer(body=found["body"], etag=found["etag"])
 
 
 # ---- owner console -------------------------------------------------------------------------
@@ -373,13 +393,6 @@ class GetSeoSettings:
             site = await uow.seo.get_site() or default_site()
             pages = await uow.seo.list_pages()
         return SeoSettingsView(site=SiteView.of(site), pages=[PageView.of(p) for p in pages])
-
-
-@dataclass(frozen=True, slots=True)
-class RobotsRuleInput:
-    user_agent: str
-    allow: Sequence[str]
-    disallow: Sequence[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -408,7 +421,6 @@ class UpdateSiteSeoCommand:
     application_category: str
     operating_system: str
     indexing_enabled: bool
-    robots_rules: Sequence[RobotsRuleInput]
     google_site_verification: str
     bing_site_verification: str
 
@@ -444,9 +456,6 @@ class UpdateSiteSeo:
             application_category=cmd.application_category,
             operating_system=cmd.operating_system,
             indexing_enabled=cmd.indexing_enabled,
-            robots_rules=[
-                RobotsRule.of(r.user_agent, r.allow, r.disallow) for r in cmd.robots_rules
-            ],
             google_site_verification=cmd.google_site_verification,
             bing_site_verification=cmd.bing_site_verification,
         )
@@ -477,12 +486,6 @@ class UpdateSiteSeo:
 
 
 @dataclass(frozen=True, slots=True)
-class FaqInput:
-    question: str
-    answer: str
-
-
-@dataclass(frozen=True, slots=True)
 class PageContentInput:
     title: str
     description: str
@@ -500,7 +503,6 @@ class PageContentInput:
     in_sitemap: bool
     change_frequency: str
     priority: float
-    faq: Sequence[FaqInput]
 
     def build(self) -> PageContent:
         return PageContent.build(
@@ -520,7 +522,6 @@ class PageContentInput:
             in_sitemap=self.in_sitemap,
             change_frequency=self.change_frequency,
             priority=self.priority,
-            faq_items=[(f.question, f.answer) for f in self.faq],
         )
 
 
@@ -528,7 +529,6 @@ class PageContentInput:
 class CreateSeoPageCommand:
     path: str
     content: PageContentInput
-    app: str = "website"
 
 
 class CreateSeoPage:
@@ -542,7 +542,6 @@ class CreateSeoPage:
         actor.require("seo:write")
         page = PageSeo.create(
             id=new_id(),
-            app=seo_app(cmd.app),
             path=cmd.path,
             content=cmd.content.build(),
             actor_id=actor.user_id,
@@ -553,11 +552,6 @@ class CreateSeoPage:
                 raise Conflict(
                     "That page already has its settings. Open it from the list instead.",
                     code="seo_page_exists",
-                    details={"field": "path"},
-                )
-            if await uow.seo.count_pages() >= PAGES_MAX:
-                raise ValidationFailed(
-                    f"The site can have at most {PAGES_MAX} pages here.",
                     details={"field": "path"},
                 )
             await uow.seo.add_page(page)

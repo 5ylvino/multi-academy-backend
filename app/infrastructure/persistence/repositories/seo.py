@@ -3,17 +3,15 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.seo.seo import (
     ChangeFrequency,
-    FaqItem,
     Organization,
     PageContent,
     PageSeo,
-    RobotsRule,
     SeoApp,
     SiteSettings,
     TwitterCard,
@@ -46,14 +44,6 @@ def _site_to_domain(r: SeoSiteRow) -> SiteSettings:
         application_category=r.application_category,
         operating_system=r.operating_system,
         indexing_enabled=r.indexing_enabled,
-        robots_rules=tuple(
-            RobotsRule(
-                user_agent=str(rule["user_agent"]),
-                allow=tuple(rule.get("allow") or ()),
-                disallow=tuple(rule.get("disallow") or ()),
-            )
-            for rule in (r.robots_rules or ())
-        ),
         google_site_verification=r.google_site_verification,
         bing_site_verification=r.bing_site_verification,
         version=r.version,
@@ -85,10 +75,6 @@ def _site_values(s: SiteSettings) -> dict[str, Any]:
         "application_category": s.application_category,
         "operating_system": s.operating_system,
         "indexing_enabled": s.indexing_enabled,
-        "robots_rules": [
-            {"user_agent": r.user_agent, "allow": list(r.allow), "disallow": list(r.disallow)}
-            for r in s.robots_rules
-        ],
         "google_site_verification": s.google_site_verification,
         "bing_site_verification": s.bing_site_verification,
         "version": s.version,
@@ -119,9 +105,6 @@ def _page_to_domain(r: SeoPageRow) -> PageSeo:
             in_sitemap=r.in_sitemap,
             change_frequency=ChangeFrequency(r.change_frequency),
             priority_tenths=r.priority_tenths,
-            faq=tuple(
-                FaqItem(question=str(f["question"]), answer=str(f["answer"])) for f in (r.faq or ())
-            ),
         ),
         version=r.version,
         created_at=r.created_at,
@@ -148,7 +131,6 @@ def _content_values(c: PageContent) -> dict[str, Any]:
         "in_sitemap": c.in_sitemap,
         "change_frequency": c.change_frequency.value,
         "priority_tenths": c.priority_tenths,
-        "faq": [{"question": f.question, "answer": f.answer} for f in c.faq],
     }
 
 
@@ -172,9 +154,7 @@ class SqlSeoRepository:
 
     async def list_pages(self) -> list[PageSeo]:
         rows = (
-            await self._s.scalars(
-                select(SeoPageRow).order_by(SeoPageRow.app.desc(), SeoPageRow.path)
-            )
+            await self._s.scalars(select(SeoPageRow).order_by(SeoPageRow.app, SeoPageRow.path))
         ).all()
         return [_page_to_domain(r) for r in rows]
 
@@ -190,9 +170,6 @@ class SqlSeoRepository:
             select(SeoPageRow.id).where(SeoPageRow.app == app.value, SeoPageRow.path == path)
         )
         return found is not None
-
-    async def count_pages(self) -> int:
-        return int(await self._s.scalar(select(func.count()).select_from(SeoPageRow)) or 0)
 
     async def add_page(self, page: PageSeo) -> None:
         await self._s.execute(
