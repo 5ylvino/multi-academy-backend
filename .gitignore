@@ -49,3 +49,6 @@
 
 # Local Redis snapshots
 **/dump.rdb
+
+# Local object storage (development)
+var/

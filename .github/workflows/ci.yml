@@ -16,9 +16,6 @@ jobs:
   platform-api:
     name: Platform API (lint, types, layers, tests)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: platform-api
     services:
       postgres:
         image: postgres:16-alpine
@@ -44,7 +41,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          cache-dependency-glob: platform-api/uv.lock
+          cache-dependency-glob: uv.lock
       - run: uv sync --frozen --python 3.12
       - name: Create the non-superuser app and console roles (RLS applies to both)
         run: PGPASSWORD=owner psql -h localhost -U masms_owner -d masms_test -f deploy/postgres/init.sql

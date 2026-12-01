@@ -5,9 +5,10 @@ of every task** (what changed, what's next, any new decision). Keep it short and
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
 Last updated: 1 Dec 2026. PR #1 is merged to `main` after a production review; the frontend
-(web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added. `platform-api/.env.example` now lists every
+(web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added. `.env.example` now lists every
 setting with a comment and works as is for a local run; migrations read `MASMS_MIGRATION_DATABASE_URL`
-from `.env` too. **The repo is now platform-api only**: the seven old services, their docs,
+from `.env` too. **The repo is now platform-api only, at the root** (moved out of `platform-api/` with
+`git mv`, history kept): the seven old services, their docs,
 compose files and the Contabo deploy workflow were removed; their last version is the
 `legacy-final` branch (commit 95e4312).
 Next: hosting platform-api (owner's decision). **Production deploys are off** (see section 5).
@@ -23,11 +24,12 @@ Nigeria. Two sides:
 - **Owner console** (`managerial-platform`): the platform owner's staff manage schools, plans,
   feature flags, providers and incidents.
 
-We **rebuilt** it as **one FastAPI server in `platform-api/`**, the only code in this repo. The
+We **rebuilt** it as **one FastAPI server**, the only code in this repo (it lived in
+`platform-api/` until 1 Dec 2026, then moved to the root). The
 seven old services (NestJS `web-server/` and six FastAPI services) were removed on 1 Dec 2026;
 the `legacy-final` branch keeps them for reference. Order of work:
 
-1. Backend (`platform-api/`), feature by feature. **In progress.**
+1. Backend (this repository), feature by feature. **In progress.**
 2. Owner console frontend (`managerial-platform/`). Not started.
 3. School frontend (`school/`). Not started.
 
@@ -54,10 +56,10 @@ The old services stay in the repo and keep running until each frontend has switc
 | Frontends (later) | Next.js 16, one repo with `school/` and `managerial-platform/` sharing no code |
 | Hosting | **Not decided.** The owner decides during Phase 5. Keep everything container-based and provider-neutral |
 
-## 3. Code layout (`platform-api/`)
+## 3. Code layout (repository root)
 
 ```
-platform-api/
+.
   app/
     domain/          pure business rules, no framework imports
     use_cases/       one class per action; ports (interfaces) in use_cases/shared/ports.py
@@ -68,7 +70,7 @@ platform-api/
 
 Each layer has one folder per feature: `shared`, `identity`, `tenancy`, `platform`, `academics`,
 `attendance`, `finance`. Open the same feature name in each layer. import-linter enforces the
-layer rules (see `platform-api/AGENTS.md` and `platform-api/README.md`).
+layer rules (see `AGENTS.md` and `README.md`).
 
 ## 4. What's done
 
@@ -84,7 +86,7 @@ merge commit, so the commit ids below are still on `main`. platform-api is not d
 | `cea3ba6` | Attendance: class registers, audited corrections, summaries, staff check-in |
 | `524a6a2` | School fees: fee catalog, repeatable term billing runs, invoices, scholarships, idempotent manual payments, automatic credit settlement, voids, reversals, two-person refunds, statements, append-only double-entry ledger |
 | `ae80f3c` | Parent-to-child links, optional online payments (off by default), proof-of-payment upload with bursar review, object storage (local + S3/Neon), request body size limit |
-| `6678788` | Refactor: code moved from `src/masms/` to `platform-api/app/` |
+| `6678788` | Refactor: code moved from `src/masms/` to `app/` |
 | `ce575ff` | Online payments with Paystack: school connects its own account (keys checked, secret encrypted), parents pay for linked children, credited only after Paystack confirms (webhook, return or reconciliation), every path idempotent; outage, late payment, wrong currency and disconnect handled; switchable provider port |
 | `cec2ab0` | Computer-based tests: a question bank per subject (single and multiple choice, true or false, numeric, short text, all marked by the server), exams drafted by teachers for the subjects they teach and opened by leaders (teachers open their own practice quizzes), questions frozen on opening, per-student shuffling, a server-kept clock with a worker that submits timed-out attempts, autosave, three results policies, results with item analysis, notices to students and parents, database guards on published papers and submitted attempts, and a per-section `cbt` switch |
 | `6f1cf13` | PDF documents: report cards (preview stamp before release), fee statements and payment receipts made by the worker from a snapshot taken through the same visibility checks as the screens, deduplicated per person, kept a week then purged, downloadable only by the person who asked, every request audited; school letterhead (address, contacts, motto) and crest printed on every page; DejaVu Sans embedded for Nigerian names and the naira sign |
@@ -233,7 +235,7 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
    - 5b **done**: `legacy-import` reads one old school database (dry run first), keeps an
      old-to-new id map so it can be re-run, and reports counts and rejects.
    - 5c **done**: old report cards, fee balances brought forward, and the cutover runbook
-     (`platform-api/docs/cutover-runbook.md`). Hosting stays the owner's decision.
+     (`docs/cutover-runbook.md`). Hosting stays the owner's decision.
 5. **Final pass (owner's ask):** walk every flow end to end and make each one smooth.
    - Backend pass **done** (30 Nov 2026): migrations up, down to base and up again on an empty
      database with no model drift (`alembic check`); API and outbox worker boot healthy; against
@@ -249,7 +251,7 @@ In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when 
 6. **Domain redesign (owner, 30 Nov 2026):** drop everything that copied the old system's layout
    and design on merit, for Nigerian schools at a top software-quality bar ("US standard" means
    quality, not a US school model). Audit, target model and order of work:
-   `platform-api/docs/domain-redesign.md`.
+   `docs/domain-redesign.md`.
    - R1 **done**: levels and terms as data, sections over levels, promotion by level.
    - R2 **done**: electives, subject combinations and choices; elective timetable blocks;
      meeting links on periods.
@@ -318,7 +320,7 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | --- | --- |
 | Report cards are frozen JSON snapshots taken at release, versioned, never deleted | What a family was shown stays exactly as shown, even if scales, names or marks change later. A correction is a withdrawal with a reason and a new version, so the history is auditable |
 | One FastAPI codebase, one image, several process roles | One deploy and one codebase, while each role still scales on its own |
-| Four clean-architecture layers in `platform-api/app/` (not `src/<pkg>`) | Owner's chosen layout. Business rules stay testable without a database or framework |
+| Four clean-architecture layers in `app/` (not `src/<pkg>`) | Owner's chosen layout. Business rules stay testable without a database or framework |
 | One shared Postgres with `tenant_id` first in every school table's key and RLS (`tenant_isolation`, `masms_current_tenant()`) | Same isolation as a database per school at much lower cost. Ready to shard by tenant later. Tests prove one school can't read another's rows |
 | App connects as non-superuser `masms_app`; migrations run as the owner role | Superusers bypass RLS |
 | Tenant set per transaction with `set_config(..., true)` | Safe behind PgBouncer in transaction mode |
@@ -441,9 +443,9 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 - Use cases check permissions with `principal.require(...)`. Never trust the client.
 - Each feature ships with its migration, unit and integration tests, and README API notes in the
   same commit.
-- Before and after every change, from `platform-api/`:
+- Before and after every change, from the repository root:
   `uv run ruff format . && uv run ruff check . && uv run mypy && uv run lint-imports && uv run pytest --cov`
-- Integration tests need Postgres and Redis; see `platform-api/README.md` ("Checks") for the
+- Integration tests need Postgres and Redis; see `README.md` ("Checks") for the
   `TEST_*` variables.
 
 **Working style**
@@ -459,7 +461,7 @@ the owner states a requirement, and mark each item's status.
 
 **Overall direction (standing)**
 
-- One FastAPI clean-architecture backend in `platform-api/app/`, multi-tenant Postgres with RLS,
+- One FastAPI clean-architecture backend in `app/`, multi-tenant Postgres with RLS,
   built to a US production standard for 50 million users, with top security and UX. Web only.
 - Order: finish the backend 100% first, then the owner console (`managerial-platform/`), then
   the school app (`school/`).
