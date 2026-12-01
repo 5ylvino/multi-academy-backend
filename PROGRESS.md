@@ -4,9 +4,9 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 30 Nov 2026 (domain redesign R1 to R8 done, see `platform-api/docs/domain-redesign.md`;
-late fees added).
-Next: the owner console frontend, then the school app; hosting is the owner's decision.
+Last updated: 1 Dec 2026. PR #1 is merged to `main` after a production review; the frontend
+(web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added.
+Next: hosting platform-api (owner's decision). **Production deploys are off** (see section 5).
 
 ---
 
@@ -67,8 +67,9 @@ layer rules (see `platform-api/AGENTS.md` and `platform-api/README.md`).
 
 ## 4. What's done
 
-All on branch `rebuild/platform-api`, in **draft PR #1**
-(https://github.com/5ylvino/multi-academy-backend/pull/1). Not merged. Nothing deployed.
+Built on branch `rebuild/platform-api` in PR #1
+(https://github.com/5ylvino/multi-academy-backend/pull/1), merged to `main` on 1 Dec 2026 with a
+merge commit, so the commit ids below are still on `main`. platform-api is not deployed anywhere.
 
 | Commit | Feature |
 | --- | --- |
@@ -119,9 +120,10 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 | R7 (domain redesign) | External examinations: exam bodies (WAEC, NECO, NABTEB, JAMB, BECE at first use, others by code), sittings with grading scheme (A1-F9, BECE A/C/P/F, scores out of 100), eligible levels, subjects per candidate and the credits that count; entries limited to subjects the student takes, unique candidate numbers, close and reopen registration; all-or-nothing results import by candidate number and subject code; headline figure (credits including English and Mathematics) and per-subject credits; students and guardians see their own. Insights now use the school's low-attendance percentage, absence run and pass mark, count sessions with two registers a day, and flag subjects below the pass mark from marks entered before release. New permission `external_exams:manage` |
 | R8 (domain redesign, importer) | The importer maps only into the new model: approved old report cards become historical results on the academic record (school, session, term and level labels, scores and grades, attendance in the note), linked to the term and subjects here; the cumulative average reads those linked lines for earlier terms with no released card, so a mid-session move keeps it whole. Live report cards lose the `imported` flag and the "brought over" note; typed-in historical records never count |
 | Late fees | Per school, off by default: a flat amount or a percentage of the overdue amount (5% by default, 0.01% to 25%, optional cap) after grace days (7 by default, 0 to 90; a fee due on the 14th with 7 days' grace is late from the 22nd). Charged once per overdue invoice (term, ad hoc or balance forward; instalments count only parts already due) as its own `late_fee` invoice naming the source, due at once, posted to `late_fee_income`, with the student's credit applied and the student and guardians notified. Waived by voiding the fee invoice; a database index allows one per invoice ever, so a waived fee never returns and parallel workers can't double-charge. Hourly worker step plus `POST /finance/late-fees/run`; rules at `/finance/late-fee-rules` (`fees:view` to read, `fees:manage` to change); automatic charges are issued under whoever last saved the rules; all audited |
+| Enquiries | The public website's demo and contact form: `POST /api/v1/enquiries` (no account; 5 an hour per address, 3 a day per email; a hidden `website` honeypot quietly drops bots with a normal-looking answer) stores the request with a `REQ-000042` reference and emails a confirmation to the person and, when `MASMS_SALES_INBOX_EMAIL` is set, a heads-up to the sales inbox (the outbox event carries only the id). The console works them under `tickets:read` / `tickets:write`: list with status, type and search filters, counts, open, and update status (new, contacted, closed; never back to new) and an internal note, all audited. Table `enquiries` is platform-level with row security: anyone may insert, only platform scope may read or change, the app role can't delete. Replaces the old control server's `/v1/public/contact` |
 | R8 (domain redesign, end to end) | `tests/e2e/smoke.py`: against a real API process and outbox worker, registers a school (verification code from the worker's email log, authenticator enrolment), runs a path through the redesigned settings (admission pattern, issued number, retention, two registers a day, discounts, an instalment plan, exam bodies, levels), then calls all 416 operations in the OpenAPI document with schema-filled parameters. Last run: 395 calls (21 that would end the session skipped), no 5xx, every error a problem document with a code |
 
-**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0041`:
+**Migrations** (`app/infrastructure/persistence/migrations/versions/`), head is `0042`:
 
 1. `0001` foundation, identity, tenancy, platform
 2. `0002` school users, invites, academics
@@ -193,14 +195,20 @@ All on branch `rebuild/platform-api`, in **draft PR #1**
 39. `0039` external exam bodies, sittings, entries and results (RLS, nothing deletable)
 40. `0040` historical results linked to a term (one live record per student and term)
 41. `0041` late fee rules (RLS) and `finance_invoices.late_fee_for` (one late fee per invoice)
+42. `0042` `enquiries` (platform-level; insert for anyone, read and update in platform scope only) and `enquiry_number_seq`
 
-**Quality at last run:** 881 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run:** 895 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
 session). Build it once locally: `docker compose up --build`.
 
 ## 5. In progress and next
+
+**Deploys are off (owner, 1 Dec 2026).** The GitHub workflow "Build and deploy production"
+(`.github/workflows/deploy.yml`, old services to the Contabo VPS) is disabled in the Actions tab,
+and the run started by merging PR #1 was cancelled before it reached the server. CI still runs.
+Turn the workflow back on only when the owner asks. It does not deploy platform-api yet.
 
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:

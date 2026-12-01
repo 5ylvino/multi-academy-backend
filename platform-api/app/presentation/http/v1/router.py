@@ -17,6 +17,7 @@ from app.presentation.http.v1.cbt import routes as cbt_routes
 from app.presentation.http.v1.communication import routes as communication
 from app.presentation.http.v1.consent import routes as consent_routes
 from app.presentation.http.v1.documents import routes as documents_routes
+from app.presentation.http.v1.enquiries import routes as enquiry_routes
 from app.presentation.http.v1.external_exams import routes as external_exam_routes
 from app.presentation.http.v1.finance import online_routes, spending_routes
 from app.presentation.http.v1.finance import routes as finance
@@ -58,6 +59,8 @@ api_router.include_router(account_routes.platform_router)
 api_router.include_router(tenancy.school_router)
 api_router.include_router(tenancy.platform_router)
 api_router.include_router(platform.router)
+api_router.include_router(enquiry_routes.public_router)
+api_router.include_router(enquiry_routes.platform_router)
 api_router.include_router(users.router)
 api_router.include_router(guardian_routes.router)
 api_router.include_router(people_routes.router)

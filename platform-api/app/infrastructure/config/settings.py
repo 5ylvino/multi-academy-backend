@@ -98,6 +98,8 @@ class Settings(BaseSettings):
     email_provider: str = "log"  # "log" | "smtp"
     email_from_address: str = "no-reply@mas.ng"
     email_from_name: str = "MA-SMS"
+    #: Where new demo and contact requests from the website are announced. Unset: console only.
+    sales_inbox_email: str | None = None
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None

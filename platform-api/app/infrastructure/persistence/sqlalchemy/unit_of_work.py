@@ -25,6 +25,7 @@ from app.infrastructure.persistence.repositories.communication import (
 )
 from app.infrastructure.persistence.repositories.consent import SqlConsentRepository
 from app.infrastructure.persistence.repositories.documents import SqlDocumentRepository
+from app.infrastructure.persistence.repositories.enquiries import SqlEnquiryRepository
 from app.infrastructure.persistence.repositories.external_exams import (
     SqlExternalExamRepository,
 )
@@ -145,6 +146,7 @@ class SqlAlchemyUnitOfWork:
         self.consent = SqlConsentRepository(s, self._scope)
         self.privacy = SqlPrivacyRepository(s, self._scope)
         self.external_exams = SqlExternalExamRepository(s, self._scope)
+        self.enquiries = SqlEnquiryRepository(s)
         return self
 
     async def __aexit__(
