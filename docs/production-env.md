@@ -61,8 +61,9 @@ Database URLs can be pasted as the host gives them (e.g. Neon's
 ## Generating secrets
 
 ```bash
-# MASMS_JWT_PRIVATE_KEY_PEM (multi-line PEM; store as one secret)
-uv run python -c "from app.infrastructure.security.tokens import generate_private_key_pem as g; print(g())"
+# MASMS_JWT_PRIVATE_KEY_PEM: prints one .env-ready line (a multi-line PEM, a \n-escaped one
+# or base64 of the PEM are all accepted, so paste whichever form your secret store prefers)
+uv run python -m app.presentation.cli generate-jwt-key
 # MASMS_SECRET_PEPPER
 python3 -c "import secrets;print(secrets.token_urlsafe(48))"
 # One data key; set MASMS_DATA_KEYS={"d1":"<key>"} and MASMS_DATA_KEY_ID=d1

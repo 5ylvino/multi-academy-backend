@@ -377,6 +377,11 @@ def _object_store(settings: Settings) -> ObjectStore:
     return LocalObjectStore(settings.object_store_path)
 
 
+def new_jwt_signing_key_pem() -> str:
+    """A fresh Ed25519 signing key in PEM form, for ``cli generate-jwt-key``."""
+    return generate_private_key_pem()
+
+
 def _dev_key(settings: Settings, purpose: bytes) -> bytes:
     pepper = settings.secret_pepper.get_secret_value().encode()
     return hmac.new(pepper, b"masms-dev-key:" + purpose, hashlib.sha256).digest()
