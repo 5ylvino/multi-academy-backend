@@ -61,6 +61,14 @@ from app.use_cases.consent.slips import ConsentSlips
 from app.use_cases.documents.letterhead import Letterheads
 from app.use_cases.documents.rendering import RenderDocument
 from app.use_cases.documents.service import Documents
+from app.use_cases.enquiries.enquiries import (
+    EnquiryCounts,
+    GetEnquiry,
+    ListEnquiries,
+    SubmitEnquiry,
+    UpdateEnquiry,
+)
+from app.use_cases.enquiries.notifications import SendEnquiryEmails
 from app.use_cases.external_exams.service import ExternalExams
 from app.use_cases.finance.billing import Billing
 from app.use_cases.finance.catalog import FinanceCatalog
@@ -201,6 +209,11 @@ class UseCases:
     privacy_consents: PrivacyConsents
     retention: Retention
     external_exams: ExternalExams
+    submit_enquiry: SubmitEnquiry
+    list_enquiries: ListEnquiries
+    enquiry_counts: EnquiryCounts
+    get_enquiry: GetEnquiry
+    update_enquiry: UpdateEnquiry
     verify_mfa: VerifyMfaSignIn
     start_mfa_enrolment: StartMfaEnrolment
     confirm_mfa_enrolment: ConfirmMfaEnrolment
@@ -613,6 +626,11 @@ def build_container(
         privacy_consents=PrivacyConsents(uow_factory=uow, clock=clock),
         retention=Retention(uow_factory=uow, clock=clock),
         external_exams=ExternalExams(uow_factory=uow, clock=clock),
+        submit_enquiry=SubmitEnquiry(uow_factory=uow, clock=clock, limiter=limiter),
+        list_enquiries=ListEnquiries(uow_factory=uow),
+        enquiry_counts=EnquiryCounts(uow_factory=uow),
+        get_enquiry=GetEnquiry(uow_factory=uow),
+        update_enquiry=UpdateEnquiry(uow_factory=uow, clock=clock),
         verify_mfa=mfa_use_case(VerifyMfaSignIn),
         start_mfa_enrolment=mfa_use_case(StartMfaEnrolment),
         confirm_mfa_enrolment=mfa_use_case(ConfirmMfaEnrolment),
@@ -755,6 +773,14 @@ def build_container(
             )
         ],
         "identity.password_changed": [SendPasswordChangedEmail(email=email)],
+        "enquiries.received": [
+            SendEnquiryEmails(
+                email=email,
+                uow_factory=uow,
+                sales_inbox=settings.sales_inbox_email,
+                console_app_url=settings.console_app_url,
+            )
+        ],
     }
     invoice_email = SendPlatformInvoiceEmail(
         email=email,
