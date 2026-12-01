@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from pydantic import SecretStr
 
-from app.infrastructure.config.settings import Environment, Settings
+from app.infrastructure.config.settings import Environment, Settings, normalize_database_url
 from app.infrastructure.security.secret_box import generate_key
 from app.infrastructure.security.tokens import generate_private_key_pem
 
@@ -102,3 +102,55 @@ def test_production_platform_billing_needs_a_way_to_pay() -> None:
         platform_paystack_public_key="pk_live_" + "x" * 40,
     )
     assert live.effective_platform_pay_page_url.endswith("/billing/pay")
+
+
+@pytest.mark.parametrize(
+    ("pasted", "expected"),
+    [
+        (
+            "postgresql://u:p@ep-x.neon.tech/masms?sslmode=require&channel_binding=require",
+            "postgresql+asyncpg://u:p@ep-x.neon.tech/masms?ssl=require",
+        ),
+        ("postgres://u:p@db:5432/masms", "postgresql+asyncpg://u:p@db:5432/masms"),
+        (
+            "postgresql+asyncpg://u:p@db/masms?sslmode=verify-full",
+            "postgresql+asyncpg://u:p@db/masms?ssl=verify-full",
+        ),
+        (
+            "postgresql+asyncpg://u:p@db/masms?ssl=require&sslmode=disable",
+            "postgresql+asyncpg://u:p@db/masms?ssl=require",
+        ),
+        (
+            "postgresql+asyncpg://u:p%40x@db/masms?application_name=api",
+            "postgresql+asyncpg://u:p%40x@db/masms?application_name=api",
+        ),
+        ("postgresql+asyncpg://u:p@db/masms", "postgresql+asyncpg://u:p@db/masms"),
+    ],
+)
+def test_database_urls_are_normalised_for_asyncpg(pasted: str, expected: str) -> None:
+    assert normalize_database_url(pasted) == expected
+
+
+def test_every_database_url_setting_is_normalised() -> None:
+    neon = "postgresql://u:p@ep-x.neon.tech/masms?sslmode=require&channel_binding=require"
+    s = Settings(
+        database_url=neon,
+        database_read_url=neon,
+        console_database_url=neon,
+        migration_database_url=neon,
+    )
+    for value in (
+        s.database_url,
+        s.database_read_url,
+        s.console_database_url,
+        s.migration_database_url,
+    ):
+        assert value is not None
+        assert (
+            value.get_secret_value() == "postgresql+asyncpg://u:p@ep-x.neon.tech/masms?ssl=require"
+        )
+
+
+def test_unknown_ai_provider_names_the_allowed_values() -> None:
+    with pytest.raises(ValueError, match=r"one of: none, anthropic \(got 'openai'\)"):
+        Settings(ai_tutor_provider="openai")

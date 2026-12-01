@@ -32,6 +32,10 @@ value is missing or unsafe. These checks run when `MASMS_ENVIRONMENT` is `produc
 | `MASMS_PAYMENTS_ALLOW_TEST_KEYS=false` | yes, if true | Schools can't connect Paystack test keys |
 | Platform billing: `MASMS_PLATFORM_PAYSTACK_PUBLIC_KEY` + `MASMS_PLATFORM_PAYSTACK_SECRET_KEY`, or `MASMS_PLATFORM_BANK_TRANSFER_DETAILS` (or both) | yes, if neither; both keys or neither; secret must be live (`sk_live_`) | How schools pay for their plan |
 
+Database URLs can be pasted as the host gives them (e.g. Neon's
+`postgresql://...?sslmode=require&channel_binding=require`): the API converts them to
+`postgresql+asyncpg://...?ssl=require`, which keeps TLS on.
+
 `MASMS_PLATFORM_MFA_REQUIRED` must stay `true` (the default); the API refuses to start if it is off.
 
 ## Recommended

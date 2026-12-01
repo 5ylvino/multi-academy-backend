@@ -9,7 +9,7 @@ import os
 from alembic import context
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.infrastructure.config.settings import get_settings
+from app.infrastructure.config.settings import get_settings, normalize_database_url
 from app.infrastructure.persistence import models  # noqa: F401  (registers tables)
 from app.infrastructure.persistence.sqlalchemy.base import Base
 
@@ -19,7 +19,8 @@ target_metadata = Base.metadata
 def _url() -> str:
     settings = get_settings()
     configured = settings.migration_database_url or settings.database_url
-    return os.environ.get("MASMS_MIGRATION_DATABASE_URL") or configured.get_secret_value()
+    override = os.environ.get("MASMS_MIGRATION_DATABASE_URL")
+    return normalize_database_url(override) if override else configured.get_secret_value()
 
 
 def run_migrations_offline() -> None:

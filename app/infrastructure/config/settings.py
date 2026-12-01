@@ -4,9 +4,44 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: libpq query options that asyncpg rejects, and what to do with them. Neon, Supabase and most
+#: hosts hand out libpq-style URLs (``?sslmode=require&channel_binding=require``).
+_LIBPQ_ONLY_OPTIONS = frozenset({"channel_binding", "gssencmode", "target_session_attrs"})
+
+
+def normalize_database_url(url: str) -> str:
+    """Make a pasted PostgreSQL URL usable by SQLAlchemy's asyncpg driver.
+
+    ``postgres://`` and ``postgresql://`` become ``postgresql+asyncpg://``; libpq's ``sslmode``
+    becomes asyncpg's ``ssl`` (same values: disable, allow, prefer, require, verify-ca,
+    verify-full); libpq-only options asyncpg doesn't accept are dropped. TLS is still
+    negotiated, so ``sslmode=require`` keeps the connection encrypted.
+    """
+    parts = urlsplit(url.strip())
+    scheme = parts.scheme
+    if scheme in {"postgres", "postgresql"}:
+        scheme = "postgresql+asyncpg"
+    if not scheme.startswith("postgresql"):
+        return url
+    query: list[tuple[str, str]] = []
+    has_ssl = False
+    sslmode: str | None = None
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if key == "sslmode":
+            sslmode = value
+        elif key in _LIBPQ_ONLY_OPTIONS:
+            continue
+        else:
+            has_ssl = has_ssl or key == "ssl"
+            query.append((key, value))
+    if sslmode is not None and not has_ssl:
+        query.append(("ssl", sslmode))
+    return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
 class Environment(StrEnum):
@@ -153,6 +188,18 @@ class Settings(BaseSettings):
     metrics_enabled: bool = True
     docs_enabled: bool = True
 
+    @field_validator(
+        "database_url",
+        "database_read_url",
+        "console_database_url",
+        "migration_database_url",
+        mode="before",
+    )
+    @classmethod
+    def _asyncpg_url(cls, v: object) -> object:
+        raw = v.get_secret_value() if isinstance(v, SecretStr) else v
+        return normalize_database_url(raw) if isinstance(raw, str) and raw else v
+
     @field_validator("log_level")
     @classmethod
     def _upper(cls, v: str) -> str:
@@ -175,13 +222,22 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _ai_providers(self) -> Settings:
         if self.ai_tutor_provider not in {"none", "anthropic"}:
-            raise ValueError("MASMS_AI_TUTOR_PROVIDER must be none or anthropic")
+            raise ValueError(
+                "MASMS_AI_TUTOR_PROVIDER must be one of: none, anthropic "
+                f"(got {self.ai_tutor_provider!r})"
+            )
         if self.ai_tutor_provider == "anthropic" and self.anthropic_api_key is None:
             raise ValueError("MASMS_ANTHROPIC_API_KEY is required for the anthropic tutor")
         if self.ai_tutor_effort not in {"low", "medium", "high"}:
-            raise ValueError("MASMS_AI_TUTOR_EFFORT must be low, medium or high")
+            raise ValueError(
+                "MASMS_AI_TUTOR_EFFORT must be one of: low, medium, high "
+                f"(got {self.ai_tutor_effort!r})"
+            )
         if self.video_search_provider not in {"none", "youtube"}:
-            raise ValueError("MASMS_VIDEO_SEARCH_PROVIDER must be none or youtube")
+            raise ValueError(
+                "MASMS_VIDEO_SEARCH_PROVIDER must be one of: none, youtube "
+                f"(got {self.video_search_provider!r})"
+            )
         if self.video_search_provider == "youtube" and self.youtube_api_key is None:
             raise ValueError("MASMS_YOUTUBE_API_KEY is required for YouTube search")
         return self
