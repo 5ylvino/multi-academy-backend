@@ -11,7 +11,8 @@ from `.env` too. **The repo is now platform-api only, at the root** (moved out o
 `git mv`, history kept): the seven old services, their docs,
 compose files and the Contabo deploy workflow were removed; their last version is the
 `legacy-final` branch (commit 95e4312).
-Production variables checklist: `docs/production-env.md`.
+Production variables checklist: `docs/production-env.md`. Database URLs pasted from Neon
+(`sslmode`, `channel_binding`, `postgresql://`) are converted for asyncpg in settings.
 Next: hosting platform-api (owner's decision). **Production deploys are off** (see section 5).
 
 ---
