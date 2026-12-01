@@ -16,7 +16,7 @@ from app.use_cases.shared.audit import changes
 
 USE_CASES = Path(__file__).resolve().parents[3] / "app" / "use_cases"
 _ACTION = re.compile(
-    r'"((?:identity|tenant|academics|attendance|finance|flag|plan|platform_user|school_user|audit)'
+    r'"((?:identity|tenant|academics|attendance|finance|flag|plan|platform_user|school_user|audit|enquiry|seo)'
     r'\.[a-z_]+)"'
 )
 

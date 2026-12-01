@@ -44,6 +44,8 @@ ALL_PLATFORM_PERMISSIONS: frozenset[str] = frozenset(
         "incidents:write",
         "dual_control:approve",
         "monitoring:read",
+        "seo:read",
+        "seo:write",
     }
 )
 

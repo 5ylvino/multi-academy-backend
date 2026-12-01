@@ -47,6 +47,7 @@ from app.domain.platform.repositories import FeatureFlagRepository, PlanReposito
 from app.domain.portal.repositories import PortalRepository
 from app.domain.privacy.repositories import PrivacyRepository
 from app.domain.safeguarding.repositories import SafeguardingRepository
+from app.domain.seo.repositories import SeoRepository
 from app.domain.shared.entity import AggregateRoot
 from app.domain.shared.events import DomainEvent
 from app.domain.subscriptions.repositories import SubscriptionRepository
@@ -376,6 +377,9 @@ class UnitOfWork(Protocol):
 
     @property
     def enquiries(self) -> EnquiryRepository: ...
+
+    @property
+    def seo(self) -> SeoRepository: ...
 
     @property
     def legacy_ids(self) -> LegacyIdRepository: ...
