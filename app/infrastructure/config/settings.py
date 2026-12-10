@@ -86,6 +86,10 @@ def normalize_private_key_pem(value: str) -> str | None:
     return text
 
 
+#: The placeholder in .env.example; production refuses to show it to schools as real details.
+_EXAMPLE_BANK_DETAILS = "Bank name, account number, account name"
+
+
 class Environment(StrEnum):
     DEVELOPMENT = "development"
     TEST = "test"
@@ -338,6 +342,10 @@ class Settings(BaseSettings):
             problems.append("Set both platform Paystack keys, or neither")
         if platform_key is None and not self.platform_bank_transfer_details:
             problems.append("Set platform Paystack keys or MASMS_PLATFORM_BANK_TRANSFER_DETAILS")
+        if (self.platform_bank_transfer_details or "").strip() == _EXAMPLE_BANK_DETAILS:
+            problems.append(
+                "MASMS_PLATFORM_BANK_TRANSFER_DETAILS still holds the .env.example placeholder"
+            )
         if not self.public_api_url.startswith("https://"):
             problems.append("MASMS_PUBLIC_API_URL must be an https URL")
         if problems:

@@ -66,7 +66,9 @@ uv run python -m app.presentation.cli create-platform-user --email you@mas.ng --
 ```
 
 Every setting is listed with a comment in [.env.example](./.env.example). Values marked
-`[prod]` are required in production.
+`[prod]` are required in production, and the checklist at the top of that file lists them.
+Production and staging refuse to start while any of them is unsafe, including the example
+placeholder in `MASMS_PLATFORM_BANK_TRANSFER_DETAILS`.
 
 Or everything in containers: `docker compose up --build`.
 

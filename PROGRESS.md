@@ -218,6 +218,12 @@ session). Build it once locally: `docker compose up --build`.
 
 ## 5. In progress and next
 
+**Environment settings (10 Dec 2026):** every `Settings` field (69) is in `.env.example` with a
+comment; the top of the file now has the production checklist, and `[prod]` marks every value the
+production guard checks. Production refuses to start while `MASMS_PLATFORM_BANK_TRANSFER_DETAILS`
+still holds the example placeholder. `tests/unit/infrastructure/test_settings.py` builds settings
+with `_env_file=None`, so a developer's own `.env` can't change its result.
+
 **Deploys are off (owner, 1 Dec 2026).** The old "Build and deploy production" workflow (old
 services to the Contabo VPS) was first disabled, then deleted with the old services; it is on the
 `legacy-final` branch. There is no deploy workflow now. Add one for platform-api only when the
