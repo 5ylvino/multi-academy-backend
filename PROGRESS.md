@@ -228,8 +228,7 @@ code does not stop anything still running on the VPS.
 probed. The backend kept data in scope everywhere, with two gaps now fixed: name search for pickers
 (`GET /users/lookup`, before this only `users:read` could search, so guards, nurses, drivers,
 teachers and the bursar couldn't pick a student) and safeguarding cases, counts and case pages now
-limited to a section lead's sections. Open for the owner: `clinic:manage` on `school_admin` lets the
-school admin read the nurse's private notes; remove it from that role if that isn't wanted.
+limited to a section lead's sections. (The `clinic:manage` question is decided below.)
 Second round, same branch: parents may look up active staff as message contacts (`kind=contact`,
 staff roles only); `GET /students/{id}/statement` returns `online_payments` (on and a gateway
 connected) so the app hides "Pay online" otherwise; `GET /invoices?status=owing` lists issued and
