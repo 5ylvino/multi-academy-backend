@@ -224,6 +224,12 @@ production guard checks. Production refuses to start while `MASMS_PLATFORM_BANK_
 still holds the example placeholder. `tests/unit/infrastructure/test_settings.py` builds settings
 with `_env_file=None`, so a developer's own `.env` can't change its result.
 
+**External credentials guide (10 Dec 2026):** [docs/external-credentials.md](docs/external-credentials.md)
+lists every feature that needs an outside service (school Paystack, platform Paystack, SMTP, S3
+storage, Anthropic for the AI tutor, YouTube for video picks, Google and Bing verification,
+hosting): the key, where it goes, how to get it, what to check after, and a launch and review
+checklist. Keep it current when a provider is added.
+
 **Pay by transfer (10 Dec 2026, branch `fix/role-testing-bugs`):** `GET /students/{id}/statement`
 also returns the school's `bank_accounts`, `payment_instructions` and `payment_proofs` (whether
 receipts may be uploaded), so a family sees how to pay by transfer when online payment is off. The

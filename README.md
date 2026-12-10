@@ -69,6 +69,8 @@ Every setting is listed with a comment in [.env.example](./.env.example). Values
 `[prod]` are required in production, and the checklist at the top of that file lists them.
 Production and staging refuse to start while any of them is unsafe, including the example
 placeholder in `MASMS_PLATFORM_BANK_TRANSFER_DETAILS`.
+Outside services (Paystack, email, storage, Claude for the AI tutor, YouTube) and how to get
+each key are in [docs/external-credentials.md](docs/external-credentials.md).
 
 Or everything in containers: `docker compose up --build`.
 
