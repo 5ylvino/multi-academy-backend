@@ -44,6 +44,17 @@ class SchoolUserPage(ApiModel):
     page: PageMeta
 
 
+class SchoolUserLookupResponse(ApiModel):
+    id: UUID
+    full_name: str
+    roles: list[str]
+    status: str
+
+
+class SchoolUserLookupList(ApiModel):
+    items: list[SchoolUserLookupResponse]
+
+
 class UpdateUserRequest(ApiModel):
     """Only the fields sent change."""
 

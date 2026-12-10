@@ -62,3 +62,8 @@ def test_guards() -> None:
     m = item.move(kind=MovementKind.ADJUST, quantity=3, by=by, now=NOW, reason="count")
     assert m.quantity == 3
     assert m.issued_to is None
+
+
+def test_an_item_without_a_reorder_level_is_never_low() -> None:
+    item = _item(reorder=0)
+    assert item.is_low is False

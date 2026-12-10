@@ -4,7 +4,7 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 1 Dec 2026. PR #1 is merged to `main` after a production review; the frontend
+Last updated: 10 Dec 2026. Role-testing fixes (branch `fix/role-testing-bugs`): `GET /api/v1/users/lookup` lets each role search only the people its work needs (gate, clinic, safeguarding, messages, fees), safeguarding cases follow section limits, and Store items with no reorder level are never "low". Earlier, 1 Dec 2026: PR #1 is merged to `main` after a production review; the frontend
 (web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added. SEO for the school app's sign-in and register pages is managed in the owner console; each page is served by `GET /api/v1/school-app/pages/{slug}` as `{ data, seo }` (migrations `0043` and `0044`; the website's SEO was dropped). `.env.example` now lists every
 setting with a comment and works as is for a local run; migrations read `MASMS_MIGRATION_DATABASE_URL`
 from `.env` too. **The repo is now platform-api only, at the root** (moved out of `platform-api/` with
@@ -210,7 +210,7 @@ merge commit, so the commit ids below are still on `main`. platform-api is not d
 43. `0043` `seo_site_settings` (one row) and `seo_pages` (platform-level; anyone reads, platform scope writes), seeded with the landing page's metadata and the school app's register and sign-in pages; pages are unique per (`app`, `path`)
 44. `0044` SEO for the school app only: drops the website's rows, `seo_pages.faq` and `seo_site_settings.robots_rules`, and limits `seo_pages.app` to `school_app`
 
-**Quality at last run:** 945 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run (10 Dec 2026):** 959 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -223,6 +223,13 @@ services to the Contabo VPS) was first disabled, then deleted with the old servi
 `legacy-final` branch. There is no deploy workflow now. Add one for platform-api only when the
 owner picks hosting. CI (`.github/workflows/ci.yml`) runs only the platform-api job. Removing the
 code does not stop anything still running on the VPS.
+
+**Role testing (10 Dec 2026, branch `fix/role-testing-bugs`):** every school role was signed in and
+probed. The backend kept data in scope everywhere, with two gaps now fixed: name search for pickers
+(`GET /users/lookup`, before this only `users:read` could search, so guards, nurses, drivers,
+teachers and the bursar couldn't pick a student) and safeguarding cases, counts and case pages now
+limited to a section lead's sections. Open for the owner: `clinic:manage` on `school_admin` lets the
+school admin read the nurse's private notes; remove it from that role if that isn't wanted.
 
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:
@@ -430,6 +437,9 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | SEO image and canonical addresses are https or a path on the site | They are printed into every public page; refusing other schemes, credentials and odd ports stops them being used to point visitors or crawlers somewhere unsafe |
 | SEO covers only the school app's signed-out pages | Sylvester asked for SEO focused only on the school app, so the website's SEO, robots rules and FAQ were removed (migration 0044). Only `/register` and `/sign-in` are public; everything behind sign-in must never be indexed, so the API refuses other school app paths rather than trusting the console |
 | `seo:write` is held by the owner role only | Search settings change how the company appears on Google; other console roles get read access through their read-only set |
+| Pickers search through `GET /users/lookup`, not the directory | The directory returns emails and phone numbers and needs `users:read`. A picker needs only a name, so each role may search the kinds of people its own work involves (a guard finds students, a teacher finds parents to write to), within its sections, 20 at most, with a search term of 2 or more characters |
+| Safeguarding cases follow section limits | A section lead must only see concerns about students in their sections; whole-school roles still see every case |
+| A reorder level of 0 means "don't watch this item" | Otherwise every new item with no level set showed as running low once it ran out |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 
 ## 7. Conventions

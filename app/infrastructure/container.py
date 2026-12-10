@@ -88,6 +88,7 @@ from app.use_cases.identity.manage_school_users import (
     AcceptInvite,
     InviteSchoolUser,
     ListSchoolUsers,
+    LookUpSchoolUsers,
 )
 from app.use_cases.identity.mfa import (
     ConfirmMfaEnrolment,
@@ -205,6 +206,7 @@ class UseCases:
     invite_school_user: InviteSchoolUser
     accept_invite: AcceptInvite
     list_school_users: ListSchoolUsers
+    look_up_school_users: LookUpSchoolUsers
     academic_calendar: AcademicCalendar
     classes_and_subjects: ClassesAndSubjects
     enrolments: Enrolments
@@ -634,6 +636,7 @@ def build_container(
             mfa=challenges,
         ),
         list_school_users=ListSchoolUsers(uow_factory=uow),
+        look_up_school_users=LookUpSchoolUsers(uow_factory=uow),
         academic_calendar=AcademicCalendar(uow_factory=uow, clock=clock),
         classes_and_subjects=ClassesAndSubjects(uow_factory=uow),
         enrolments=Enrolments(uow_factory=uow, clock=clock),

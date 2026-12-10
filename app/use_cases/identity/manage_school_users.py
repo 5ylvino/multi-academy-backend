@@ -1,9 +1,10 @@
-"""School user management: invite people, accept invitations, list users."""
+"""School user management: invite people, accept invitations, list and look up users."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
 from app.domain.identity.events import UserInvited
@@ -15,7 +16,12 @@ from app.domain.identity.roles import Realm, SchoolRole
 from app.domain.identity.user import UserAccount, UserStatus
 from app.domain.shared.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from app.domain.shared.value_objects import EmailAddress, Page, Slug
-from app.use_cases.academics.sections import SECTION_ROLES, resolve_assignment, scope_of
+from app.use_cases.academics.sections import (
+    FAMILY_ROLES,
+    SECTION_ROLES,
+    resolve_assignment,
+    scope_of,
+)
 from app.use_cases.identity.mfa import (
     ChallengePurpose,
     MfaChallenge,
@@ -66,6 +72,22 @@ class SchoolUserView:
             status=user.status.value,
             last_login_at=user.last_login_at,
             created_at=user.created_at,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SchoolUserLookup:
+    """Just enough to pick someone in a form: no email, sign-in history or capabilities."""
+
+    id: UUID
+    full_name: str
+    roles: list[str]
+    status: str
+
+    @classmethod
+    def of(cls, user: UserAccount) -> SchoolUserLookup:
+        return cls(
+            id=user.id, full_name=user.full_name, roles=sorted(user.roles), status=user.status.value
         )
 
 
@@ -292,3 +314,103 @@ class ListSchoolUsers:
                 within=within,
             )
         return Page(items=[SchoolUserView.of(u) for u in page.items], next_cursor=page.next_cursor)
+
+
+class LookupKind(StrEnum):
+    """Who a person picker is looking for."""
+
+    STUDENT = "student"
+    PARENT = "parent"
+    STAFF = "staff"
+    #: Staff and parents: the people a member of staff can write to.
+    CONTACT = "contact"
+
+
+STAFF_ROLES = frozenset(r.value for r in SchoolRole) - FAMILY_ROLES
+LOOKUP_LIMIT = 20
+_KIND_ROLES: dict[LookupKind, frozenset[str]] = {
+    LookupKind.STUDENT: frozenset({SchoolRole.STUDENT.value}),
+    LookupKind.PARENT: frozenset({SchoolRole.PARENT.value}),
+    LookupKind.STAFF: STAFF_ROLES,
+    LookupKind.CONTACT: STAFF_ROLES | {SchoolRole.PARENT.value},
+}
+
+
+def may_look_up(actor: Principal, kind: LookupKind) -> bool:
+    """Name search for forms. The people directory (``users:read``) can find anyone; otherwise
+    a person finds only who their own work needs: students with ``students:read``, parents when
+    they write to families or keep student records, and fellow staff when they are staff."""
+    allows = actor.permissions.allows
+    if allows("users:read"):
+        return True
+    is_staff = bool(set(actor.roles) & STAFF_ROLES)
+    match kind:
+        case LookupKind.STUDENT:
+            return allows("students:read")
+        case LookupKind.PARENT:
+            return allows("correspondence:manage") or allows("students:update")
+        case LookupKind.STAFF:
+            return is_staff
+        case LookupKind.CONTACT:
+            return is_staff and allows("correspondence:manage")
+
+
+class LookUpSchoolUsers:
+    """Find people by name or admission number for a picker, within the caller's part of the
+    school. Unlike the directory it needs a search term, returns a short list and no contact
+    details, so roles that must pick a student (gate, clinic, safeguarding) can use it."""
+
+    def __init__(self, *, uow_factory: UnitOfWorkFactory) -> None:
+        self._uow_factory = uow_factory
+
+    async def __call__(
+        self,
+        actor: Principal,
+        *,
+        kind: str,
+        search: str,
+        role: str | None = None,
+        active_only: bool = False,
+        limit: int | None = None,
+    ) -> list[SchoolUserLookup]:
+        actor.require_realm(Realm.SCHOOL)
+        try:
+            wanted = LookupKind(kind)
+        except ValueError as exc:
+            raise ValidationFailed("Unknown kind of person.", details={"field": "kind"}) from exc
+        term = " ".join(search.split())
+        if len(term) < 2:
+            raise ValidationFailed("Type at least 2 characters.", details={"field": "q"})
+        roles = _KIND_ROLES[wanted]
+        if role is not None:
+            parse_school_roles([role])
+            if role not in roles:
+                raise ValidationFailed(
+                    "That role isn't part of this search.", details={"field": "role"}
+                )
+            roles = frozenset({role})
+        if not may_look_up(actor, wanted):
+            raise PermissionDenied("You can't look up these people.")
+        tenant_id = actor.school_tenant_id
+        async with self._uow_factory(Scope.tenant(tenant_id), read_only=True) as uow:
+            scope = await scope_of(uow, actor)
+            within = None
+            if not scope.whole_school:
+                current = await uow.academics.current_term()
+                within = SectionFilter(
+                    section_ids=frozenset(scope.section_ids),
+                    levels=scope.levels,
+                    section_roles=SECTION_ROLES,
+                    session_id=current.session_id if current else None,
+                )
+            page = await uow.users.list_school_users(
+                tenant_id,
+                role=None,
+                search=term,
+                cursor=None,
+                limit=max(1, min(limit or LOOKUP_LIMIT, LOOKUP_LIMIT)),
+                within=within,
+                any_roles=roles,
+                active_only=active_only,
+            )
+        return [SchoolUserLookup.of(u) for u in page.items]

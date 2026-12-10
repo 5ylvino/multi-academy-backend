@@ -136,7 +136,9 @@ class SqlInventoryRepository:
         if category:
             stmt = stmt.where(func.lower(StockItemRow.category) == category.lower())
         if low_only:
-            stmt = stmt.where(StockItemRow.on_hand <= StockItemRow.reorder_level)
+            stmt = stmt.where(
+                StockItemRow.reorder_level > 0, StockItemRow.on_hand <= StockItemRow.reorder_level
+            )
         if cursor:
             stmt = stmt.where(StockItemRow.id < _decode(cursor))
         rows = list(await self._s.scalars(stmt.order_by(StockItemRow.id.desc()).limit(limit + 1)))
@@ -196,7 +198,10 @@ class SqlInventoryRepository:
             await self._s.execute(
                 select(
                     func.count(),
-                    func.count().filter(StockItemRow.on_hand <= StockItemRow.reorder_level),
+                    func.count().filter(
+                        StockItemRow.reorder_level > 0,
+                        StockItemRow.on_hand <= StockItemRow.reorder_level,
+                    ),
                 ).where(StockItemRow.tenant_id == self._tid, StockItemRow.active.is_(True))
             )
         ).one()

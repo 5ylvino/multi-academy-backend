@@ -18,6 +18,8 @@ from app.presentation.http.v1.identity.users_schemas import (
     AcceptInviteRequest,
     DeactivateUserRequest,
     InviteUserRequest,
+    SchoolUserLookupList,
+    SchoolUserLookupResponse,
     SchoolUserPage,
     SchoolUserResponse,
     UpdateUserRequest,
@@ -47,6 +49,27 @@ async def invite_user(
         ),
     )
     return SchoolUserResponse.model_validate(view)
+
+
+@router.get("/users/lookup", response_model=SchoolUserLookupList)
+async def look_up_users(
+    principal: SchoolPrincipal,
+    uc: UseCasesDep,
+    kind: Annotated[str, Query(max_length=16, description="student, parent, staff or contact")],
+    q: Annotated[str, Query(min_length=2, max_length=100)],
+    role: Annotated[str | None, Query(max_length=40)] = None,
+    active: Annotated[
+        bool, Query(description="Only people who have accepted their invite")
+    ] = False,
+    limit: Annotated[int | None, Query(ge=1, le=20)] = None,
+) -> SchoolUserLookupList:
+    """Name or admission-number search for person pickers. Students need ``students:read``,
+    parents ``correspondence:manage`` or ``students:update``, staff only that you are staff;
+    ``users:read`` finds anyone. No contact details are returned."""
+    found = await uc.look_up_school_users(
+        principal, kind=kind, search=q, role=role, active_only=active, limit=limit
+    )
+    return SchoolUserLookupList(items=[SchoolUserLookupResponse.model_validate(u) for u in found])
 
 
 @router.get("/users", response_model=SchoolUserPage)
