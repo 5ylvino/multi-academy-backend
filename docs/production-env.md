@@ -2,7 +2,7 @@
 
 Every value the API needs before it serves real schools. Derived from
 `app/infrastructure/config/settings.py`; the full commented list is in [.env.example](../.env.example). How to get
-each outside service's keys is in [external-credentials.md](./external-credentials.md).
+each outside service's keys is in [external-services/](./external-services/README.md), one guide per service.
 
 **Refuses to start** means the API exits at boot with `Unsafe production settings: ...` when the
 value is missing or unsafe. These checks run when `MASMS_ENVIRONMENT` is `production` or

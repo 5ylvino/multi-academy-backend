@@ -224,11 +224,13 @@ production guard checks. Production refuses to start while `MASMS_PLATFORM_BANK_
 still holds the example placeholder. `tests/unit/infrastructure/test_settings.py` builds settings
 with `_env_file=None`, so a developer's own `.env` can't change its result.
 
-**External credentials guide (10 Dec 2026):** [docs/external-credentials.md](docs/external-credentials.md)
-lists every feature that needs an outside service (school Paystack, platform Paystack, SMTP, S3
-storage, Anthropic for the AI tutor, YouTube for video picks, Google and Bing verification,
-hosting): the key, where it goes, how to get it, what to check after, and a launch and review
-checklist. Keep it current when a provider is added.
+**External services guides (10 Dec 2026):** one guide per outside service in
+[docs/external-services/](docs/external-services/README.md) (owner's choice: one file per API, not
+one combined file): `paystack.md` (each school's account and the platform's), `email-smtp.md`,
+`object-storage.md`, `anthropic-ai-tutor.md`, `youtube-video-picks.md` and
+`search-verification.md`. Each gives the key, where it goes, how to get it, what to check after
+and what to watch. The index has the overview table, the self-generated secrets, hosting and the
+launch and review checklist. A new provider gets its own file and a row in the index.
 
 **Pay by transfer (10 Dec 2026, branch `fix/role-testing-bugs`):** `GET /students/{id}/statement`
 also returns the school's `bank_accounts`, `payment_instructions` and `payment_proofs` (whether

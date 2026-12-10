@@ -70,7 +70,7 @@ Every setting is listed with a comment in [.env.example](./.env.example). Values
 Production and staging refuse to start while any of them is unsafe, including the example
 placeholder in `MASMS_PLATFORM_BANK_TRANSFER_DETAILS`.
 Outside services (Paystack, email, storage, Claude for the AI tutor, YouTube) and how to get
-each key are in [docs/external-credentials.md](docs/external-credentials.md).
+each key have one guide per service in [docs/external-services/](docs/external-services/README.md).
 
 Or everything in containers: `docker compose up --build`.
 
