@@ -17,6 +17,8 @@ from app.presentation.http.v1.identity.schemas import SessionResponse
 from app.presentation.http.v1.identity.users_schemas import (
     AcceptInviteRequest,
     DeactivateUserRequest,
+    InvitePreviewRequest,
+    InvitePreviewResponse,
     InviteUserRequest,
     SchoolUserLookupList,
     SchoolUserLookupResponse,
@@ -102,6 +104,21 @@ async def accept_invite(
         )
     )
     return session_or_challenge(issued)
+
+
+@router.post("/schools/{slug}/invites/preview", response_model=InvitePreviewResponse)
+async def preview_invite(
+    slug: str, body: InvitePreviewRequest, uc: UseCasesDep, client: ClientInfoDep
+) -> InvitePreviewResponse:
+    """Who the invitation is for and from which school, so the page can greet them. The token
+    goes in the body, never the address, so it stays out of logs."""
+    found = await uc.preview_invite(slug, body.token, client.ip_address)
+    return InvitePreviewResponse(
+        school_name=found.school_name,
+        full_name=found.full_name,
+        roles=list(found.roles),
+        state=found.state,
+    )
 
 
 @router.patch("/users/{user_id}", response_model=SchoolUserResponse)

@@ -276,6 +276,51 @@ class AcceptInvite:
             return issued
 
 
+@dataclass(frozen=True, slots=True)
+class InvitePreview:
+    school_name: str
+    full_name: str
+    roles: tuple[str, ...]
+    state: str
+
+
+class PreviewInvite:
+    """Who an invitation is for and from which school, so the page can greet the person by name
+    before they choose a password. Shows nothing else about them (no email, no sections)."""
+
+    def __init__(
+        self,
+        *,
+        uow_factory: UnitOfWorkFactory,
+        secret_hasher: SecretHasher,
+        limiter: RateLimiter,
+        clock: Clock,
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._secret_hasher = secret_hasher
+        self._limiter = limiter
+        self._clock = clock
+
+    async def __call__(self, school_slug: str, token: str, ip_address: str | None) -> InvitePreview:
+        await self._limiter.hit(f"invite-preview:ip:{ip_address}", limit=60, window_seconds=600)
+        # Not read-only: the invite lookup locks its row (it is shared with accepting).
+        async with self._uow_factory(Scope.registry()) as uow:
+            tenant = await uow.tenants.get_by_slug(Slug(school_slug))
+            if tenant is None or not tenant.is_serving:
+                raise NotFound("This invitation is not valid.")
+            await uow.enter_tenant(tenant.id)
+            invite = await uow.invites.get_by_token_hash(tenant.id, self._secret_hasher.hash(token))
+            user = await uow.users.get(invite.user_id) if invite else None
+            if invite is None or user is None:
+                raise NotFound("This invitation is not valid.")
+            return InvitePreview(
+                school_name=tenant.name,
+                full_name=user.full_name,
+                roles=tuple(sorted(user.roles)),
+                state=invite.state(self._clock.now()),
+            )
+
+
 class ListSchoolUsers:
     def __init__(self, *, uow_factory: UnitOfWorkFactory) -> None:
         self._uow_factory = uow_factory

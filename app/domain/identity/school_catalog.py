@@ -174,6 +174,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "accounts:manage",
                 "accounts:reset",
                 "ai:use",
+                "announcements:read",
                 "audit_logs:view",
                 "biometric:configure",
                 "biometric:verify",
@@ -183,9 +184,12 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "dashboards:view",
                 "library:read",
                 "notifications:manage",
+                "notifications:view",
                 "organization:view",
                 "roles:assign",
                 "safeguarding:report",
+                "staff_attendance:create",
+                "staff_attendance:read",
                 "students:read",
                 "students:update",
                 "subjects:create",
@@ -439,6 +443,7 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
         SchoolRole.BURSAR: _P(
             {
                 "analytics:view",
+                "announcements:read",
                 "biometric:verify",
                 "budgets:manage",
                 "budgets:read",
@@ -568,8 +573,11 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "inventory:read",
                 "library:manage",
                 "library:read",
+                "notifications:view",
                 "reports:view",
                 "safeguarding:report",
+                "staff_attendance:create",
+                "staff_attendance:read",
                 "student_records:update",
                 "student_records:view",
                 "students:create",
@@ -583,7 +591,6 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
             {
                 "ai:use",
                 "announcements:read",
-                "assignments:read",
                 "cbt:read",
                 "cbt:take",
                 "clinic:read",
@@ -606,7 +613,6 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
             {
                 "ai:use",
                 "announcements:read",
-                "assignments:read",
                 "biometric:verify",
                 "cbt:read",
                 "clinic:read",
@@ -634,6 +640,8 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "dashboards:view",
                 "notifications:view",
                 "safeguarding:report",
+                "staff_attendance:create",
+                "staff_attendance:read",
                 "students:read",
                 "transport:board",
             }
@@ -647,6 +655,8 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "gate:read",
                 "notifications:view",
                 "safeguarding:report",
+                "staff_attendance:create",
+                "staff_attendance:read",
                 "students:read",
             }
         ),
@@ -660,6 +670,8 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "notifications:view",
                 "results:read",
                 "safeguarding:report",
+                "staff_attendance:create",
+                "staff_attendance:read",
                 "students:read",
             }
         ),

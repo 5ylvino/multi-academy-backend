@@ -54,6 +54,18 @@ async def test_invite_accept_and_sign_in(
     await container.outbox.run_once()
     token = mailbox.last_invite_token("chidi@unity.ng")
 
+    # The invitation page greets the person by name, from the right school, without their email.
+    preview = await client.post("/api/v1/schools/unity/invites/preview", json={"token": token})
+    assert preview.status_code == 200, preview.text
+    assert preview.json() == {
+        "school_name": "Unity Academy",
+        "full_name": "Chidi Okafor",
+        "roles": ["subject_teacher"],
+        "state": "pending",
+    }
+    bogus = await client.post("/api/v1/schools/unity/invites/preview", json={"token": "x" * 32})
+    assert bogus.status_code == 404
+
     weak = await client.post(
         "/api/v1/schools/unity/invites/accept", json={"token": token, "password": "password12"}
     )
@@ -69,6 +81,8 @@ async def test_invite_accept_and_sign_in(
         "/api/v1/schools/unity/invites/accept", json={"token": token, "password": STAFF_PASSWORD}
     )
     assert again.status_code in (404, 409)
+    used = await client.post("/api/v1/schools/unity/invites/preview", json={"token": token})
+    assert used.json()["state"] == "used"
 
     signed_in = await client.post(
         "/api/v1/auth/sign-in",

@@ -126,3 +126,32 @@ def test_assistant_head_teacher_announces_messages_and_reads_their_section(
 )
 def test_assistant_head_teacher_only_reads_planning_and_registers(permission: str) -> None:
     assert not PermissionSet.for_school([SchoolRole.ASSISTANT_HEAD_TEACHER]).allows(permission)
+
+
+def test_everyone_expected_to_check_in_can_check_in() -> None:
+    # The staff register expects every role in DEFAULT_CHECK_IN_ROLES each day; a role that
+    # couldn't check in would be marked absent every day (nurse, guard, driver, office, IT).
+    from app.use_cases.attendance.staff import DEFAULT_CHECK_IN_ROLES
+
+    for role in DEFAULT_CHECK_IN_ROLES:
+        perms = PermissionSet.for_school([SchoolRole(role)])
+        assert perms.allows("staff_attendance:create"), role
+        assert perms.allows("staff_attendance:read"), role
+
+
+@pytest.mark.parametrize("role", [SchoolRole.STUDENT, SchoolRole.PARENT])
+def test_families_hold_no_grant_without_a_feature(role: SchoolRole) -> None:
+    # There is no assignments feature yet; families read lesson notes and attendance instead.
+    perms = PermissionSet.for_school([role])
+    assert not perms.allows("assignments:read")
+    assert perms.allows("lesson_notes:read")
+    assert perms.allows("student_attendance:read")
+
+
+def test_everyone_an_announcement_can_reach_can_read_it() -> None:
+    from app.domain.communication.announcements import AUDIENCE_ROLES
+
+    for role in AUDIENCE_ROLES:
+        perms = PermissionSet.for_school([SchoolRole(role)])
+        assert perms.allows("announcements:read"), role
+        assert perms.allows("notifications:view"), role

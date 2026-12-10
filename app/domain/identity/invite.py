@@ -31,6 +31,12 @@ class UserInvite(Entity):
             expires_at=now + INVITE_TTL,
         )
 
+    def state(self, now: datetime) -> str:
+        """``pending``, ``used`` or ``expired``: what the invitation page should say."""
+        if self.accepted_at is not None:
+            return "used"
+        return "expired" if self.expires_at <= now else "pending"
+
     def accept(self, now: datetime) -> None:
         if self.accepted_at is not None:
             raise Conflict("This invitation was already used.", code="invite_used")
