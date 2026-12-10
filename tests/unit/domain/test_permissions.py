@@ -72,3 +72,57 @@ def test_wildcard_capability_is_rejected() -> None:
 
 def test_known_capability_is_accepted() -> None:
     assert validate_custom_capabilities(["cbt:read"]) == {"cbt:read"}
+
+
+@pytest.mark.parametrize("role", [SchoolRole.NURSE, SchoolRole.DIRECTOR])
+def test_nurse_and_director_keep_the_clinic_record(role: SchoolRole) -> None:
+    assert PermissionSet.for_school([role]).allows("clinic:manage")
+
+
+@pytest.mark.parametrize("role", [SchoolRole.SCHOOL_ADMIN, SchoolRole.ADMINISTRATIVE_STAFF])
+def test_office_roles_see_the_medical_alert_but_not_the_nurses_notes(role: SchoolRole) -> None:
+    # Owner, 10 Dec 2026: clinic records and private notes are for the nurse and the director.
+    # Anyone else the school trusts with them gets ``clinic:manage`` as a custom capability.
+    perms = PermissionSet.for_school([role])
+    assert perms.allows("clinic:read")
+    assert not perms.allows("clinic:manage")
+
+
+def test_clinic_record_can_still_be_granted_to_a_named_person() -> None:
+    assert validate_custom_capabilities(["clinic:manage"]) == {"clinic:manage"}
+
+
+@pytest.mark.parametrize(
+    "permission",
+    [
+        "announcements:read",
+        "announcements:create",
+        # For a section head this reaches their own sections only (see ``_check_reach``).
+        "announcements:school_wide",
+        "notifications:view",
+        "correspondence:manage",
+        "lesson_notes:read",
+        "timetable:read",
+        "student_attendance:read",
+        "student_attendance:view_all",
+    ],
+)
+def test_assistant_head_teacher_announces_messages_and_reads_their_section(
+    permission: str,
+) -> None:
+    assert PermissionSet.for_school([SchoolRole.ASSISTANT_HEAD_TEACHER]).allows(permission)
+
+
+@pytest.mark.parametrize(
+    "permission",
+    [
+        "announcements:update",
+        "emergency:send",
+        "lesson_notes:manage",
+        "curriculum:manage",
+        "timetable:manage",
+        "student_attendance:update",
+    ],
+)
+def test_assistant_head_teacher_only_reads_planning_and_registers(permission: str) -> None:
+    assert not PermissionSet.for_school([SchoolRole.ASSISTANT_HEAD_TEACHER]).allows(permission)

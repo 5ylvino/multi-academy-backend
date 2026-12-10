@@ -241,8 +241,13 @@ everyday tasks): a second clinic visit for a student with one open answers 409 `
 with the open visit's id; `administrative_staff` no longer holds `cbt:manage` and `cbt:read`
 (the office has no part in tests and the grants did nothing); a person who joins after the day's
 check-in window closed starts on the next day (`AttendanceSettings.first_day`), so they aren't
-marked absent for it. Still open for the owner: `clinic:manage` on `school_admin` and
-`administrative_staff`, and no announcements or messages for `assistant_head_teacher`.
+marked absent for it. Owner decisions (10 Dec 2026): `clinic:manage` (clinic records and the
+nurse's private notes) is for the nurse and the director only, so `school_admin` and
+`administrative_staff` keep `clinic:read` (medical alert) and a school grants `clinic:manage` to a
+named person as a custom capability; `assistant_head_teacher` gets announcements (read, create,
+`school_wide`, which reaches only their own sections), `notifications:view`,
+`correspondence:manage`, and read-only `lesson_notes:read`, `timetable:read`,
+`student_attendance:read` and `student_attendance:view_all` (section-limited).
 
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:

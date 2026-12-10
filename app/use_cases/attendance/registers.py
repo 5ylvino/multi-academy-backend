@@ -1,7 +1,8 @@
 """Student registers: who may take them, the daily register, corrections and summaries.
 
-Access: anyone with ``student_attendance:view_all`` covers the whole school. Everyone else
-needs a role permission and must teach the class (homeroom or one of its subjects).
+Access: anyone with ``student_attendance:view_all`` covers every class in their sections (the
+whole school for whole-school leaders). Everyone else needs a role permission and must teach the
+class (homeroom or one of its subjects).
 """
 
 from __future__ import annotations
