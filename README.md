@@ -167,7 +167,7 @@ on an error without a `code`, or if the director's session stops working.
 | POST | `/api/v1/finance/payments/{id}/reverse` | `fees:manage` (bounced cheque, duplicate entry) |
 | POST | `/api/v1/finance/payments/{id}/refunds` | `refunds:process` (holds the credit) |
 | GET/POST | `/api/v1/finance/refunds`, `/{id}/approve`, `/{id}/reject` | `refunds:process`, and not the person who asked |
-| GET | `/api/v1/finance/students/{id}/statement` | `invoices:read`, or the student. `online_payments` is true when online payment is on and a gateway is connected |
+| GET | `/api/v1/finance/students/{id}/statement` | `invoices:read`, or the student. `online_payments` is true when online payment is on and a gateway is connected. Also returns the school's `bank_accounts`, `payment_instructions` and `payment_proofs` (whether families may upload a transfer receipt), so families can pay by transfer |
 | GET | `/api/v1/finance/ledger/trial-balance` | `fees:manage` |
 | POST | `/api/v1/finance/payment-proofs` (multipart) | linked parent with `payments:process`, or `fees:manage` |
 | GET | `/api/v1/finance/payment-proofs`, `/{id}`, `/{id}/file` | `payments:view`; parents see their children's, uploaders their own |

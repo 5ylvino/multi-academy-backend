@@ -224,6 +224,13 @@ production guard checks. Production refuses to start while `MASMS_PLATFORM_BANK_
 still holds the example placeholder. `tests/unit/infrastructure/test_settings.py` builds settings
 with `_env_file=None`, so a developer's own `.env` can't change its result.
 
+**Pay by transfer (10 Dec 2026, branch `fix/role-testing-bugs`):** `GET /students/{id}/statement`
+also returns the school's `bank_accounts`, `payment_instructions` and `payment_proofs` (whether
+receipts may be uploaded), so a family sees how to pay by transfer when online payment is off. The
+statement was already limited to the child's own family and staff with `invoices:read`, and these
+are the details the school publishes for parents. Covered in
+`tests/integration/test_online_payments.py::test_online_payments_must_be_switched_on`.
+
 **Deploys are off (owner, 1 Dec 2026).** The old "Build and deploy production" workflow (old
 services to the Contabo VPS) was first disabled, then deleted with the old services; it is on the
 `legacy-final` branch. There is no deploy workflow now. Add one for platform-api only when the

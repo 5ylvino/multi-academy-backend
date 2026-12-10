@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
 from app.domain.finance.billing import InvoiceStatus
 from app.domain.finance.payments import PaymentStatus, RefundStatus
 from app.domain.identity.roles import Realm
+from app.use_cases.finance.catalog import BankAccountView
 from app.use_cases.finance.common import (
     MoneyView,
     ensure_can_see,
@@ -44,6 +45,11 @@ class StatementView:
     lines: list[StatementLine]
     #: Whether a family can pay this school online now (turned on and a gateway connected).
     online_payments: bool = False
+    #: How to pay the school directly: its bank accounts, its own instructions, and whether
+    #: families may upload a receipt for a transfer.
+    bank_accounts: list[BankAccountView] = field(default_factory=list)
+    payment_instructions: str | None = None
+    payment_proofs: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +154,12 @@ class Statements:
             net_due=MoneyView.of(balance.net_due),
             lines=lines,
             online_payments=online,
+            bank_accounts=[
+                BankAccountView(a.bank_name, a.account_name, a.account_number)
+                for a in settings.bank_accounts
+            ],
+            payment_instructions=settings.payment_instructions,
+            payment_proofs=settings.payment_proofs_enabled,
         )
 
     async def trial_balance(self, actor: Principal) -> TrialBalanceView:
