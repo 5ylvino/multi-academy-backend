@@ -78,10 +78,12 @@ class FinanceRepository(Protocol):
         *,
         student_id: UUID | None,
         term_id: UUID | None,
-        status: InvoiceStatus | None,
+        status: InvoiceStatus | frozenset[InvoiceStatus] | None,
         cursor: str | None,
         limit: int,
-    ) -> Page[Invoice]: ...
+    ) -> Page[Invoice]:
+        """``status`` may be one status or a set of them (any of)."""
+        ...
 
     async def invoices_of_student(self, student_id: UUID) -> list[Invoice]: ...
 

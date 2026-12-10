@@ -335,6 +335,14 @@ async def test_staff_check_in(
     mine = (await client.get(f"{ATT}/staff/me", headers=teacher)).json()
     assert mine[0]["day"] == str(_today())
     assert mine[0]["status"] == "present"
+    # The teacher joined today: earlier days aren't absences, and earlier registers don't
+    # list them.
+    assert [d["day"] for d in mine] == [str(_today())]
+    earlier = _today() - timedelta(days=7)
+    past = (
+        await client.get(f"{ATT}/staff/register", params={"date": str(earlier)}, headers=admin)
+    ).json()
+    assert sc["teacher"]["user_id"] not in {r["staff_id"] for r in past}
 
 
 async def test_schools_cannot_see_each_others_registers(

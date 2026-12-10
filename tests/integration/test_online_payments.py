@@ -196,6 +196,8 @@ async def test_online_payments_must_be_switched_on(
     off = await _start(client, parent, sc["s1"])
     assert off.status_code == 403
     assert off.json()["code"] == "online_payments_off"
+    # The family's statement says so up front, so the page doesn't offer the button.
+    assert (await _statement(client, parent, sc["s1"]))["online_payments"] is False
 
     bad_key = await client.put(
         f"{FIN}/payment-gateway",
@@ -331,8 +333,10 @@ async def test_disconnecting_stops_new_payments_but_finishes_old_ones(
 ) -> None:
     sc = await _ready(client, container, mailbox, "payunplug")
     b, parent = sc["bursar"], sc["parent"]
+    assert (await _statement(client, parent, sc["s1"]))["online_payments"] is True
     checkout = (await _start(client, parent, sc["s1"])).json()
     assert (await client.delete(f"{FIN}/payment-gateway", headers=bearer(b))).status_code == 204
+    assert (await _statement(client, parent, sc["s1"]))["online_payments"] is False
     settings = (await client.get(f"{FIN}/settings", headers=bearer(b))).json()
     assert settings["online_payments_enabled"] is False
     blocked = await _start(client, parent, sc["s1"], amount_minor=1_000)

@@ -126,7 +126,7 @@ on an error without a `code`, or if the director's session stops working.
 | GET/PUT | `/api/v1/platform/plans`, `/plans/{code}` | `plans:read` / `plans:write` |
 | POST | `/api/v1/users` | `users:create` (+ `roles:assign` for leadership roles) |
 | GET | `/api/v1/users?role=&q=&cursor=&limit=` | `users:read` |
-| GET | `/api/v1/users/lookup?kind=&q=&role=&active=&limit=` | name search for pickers: `student` needs `students:read`; `parent` needs `correspondence:manage` or `students:update`; `staff` needs a staff role; `contact` (staff and parents) needs a staff role and `correspondence:manage`; `users:read` allows every kind. No contact details, at most 20, limited to the caller's sections |
+| GET | `/api/v1/users/lookup?kind=&q=&role=&active=&limit=` | name search for pickers: `student` needs `students:read`; `parent` needs `correspondence:manage` or `students:update`; `staff` needs a staff role; `contact` (staff and parents) needs a staff role and `correspondence:manage`, and a parent with `correspondence:manage` may look up active staff only; `users:read` allows every kind. No contact details, at most 20, limited to the caller's sections |
 | POST | `/api/v1/schools/{slug}/invites/accept` | public: invite token + new password |
 | GET | `/api/v1/academics/sections`, `/sections/mine` | school users: the sections you can see, and your own |
 | PUT | `/api/v1/academics/sections` | `grade_levels:manage`: re-arrange which levels form each section |
@@ -157,14 +157,14 @@ on an error without a `code`, or if the director's session stops working.
 | GET/POST/PUT | `/api/v1/finance/fee-items`, `/{id}`, `/{id}/retire`, `/{id}/restore` | `fee_structures:read` / `:create` / `:update` / `:delete` |
 | GET/POST | `/api/v1/finance/scholarships`, `/{id}/revoke` | `scholarships:manage` |
 | POST | `/api/v1/finance/billing-runs` | `invoices:create` (safe to repeat: one live term invoice per student) |
-| GET/POST | `/api/v1/finance/invoices`, `/invoices/{id}` | `invoices:read` / `invoices:create`; students see their own |
+| GET/POST | `/api/v1/finance/invoices`, `/invoices/{id}` | `invoices:read` / `invoices:create`; students see their own. `?status=owing` lists issued and part-paid together |
 | POST | `/api/v1/finance/invoices/{id}/void` | `fees:manage` (reason required; paid money becomes credit) |
 | POST | `/api/v1/finance/payments` | `payments:process` + `fees:manage`, `Idempotency-Key` header required |
 | GET | `/api/v1/finance/payments`, `/payments/{id}` | `payments:view`; students see their own |
 | POST | `/api/v1/finance/payments/{id}/reverse` | `fees:manage` (bounced cheque, duplicate entry) |
 | POST | `/api/v1/finance/payments/{id}/refunds` | `refunds:process` (holds the credit) |
 | GET/POST | `/api/v1/finance/refunds`, `/{id}/approve`, `/{id}/reject` | `refunds:process`, and not the person who asked |
-| GET | `/api/v1/finance/students/{id}/statement` | `invoices:read`, or the student |
+| GET | `/api/v1/finance/students/{id}/statement` | `invoices:read`, or the student. `online_payments` is true when online payment is on and a gateway is connected |
 | GET | `/api/v1/finance/ledger/trial-balance` | `fees:manage` |
 | POST | `/api/v1/finance/payment-proofs` (multipart) | linked parent with `payments:process`, or `fees:manage` |
 | GET | `/api/v1/finance/payment-proofs`, `/{id}`, `/{id}/file` | `payments:view`; parents see their children's, uploaders their own |

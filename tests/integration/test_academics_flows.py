@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
@@ -134,6 +135,56 @@ async def test_calendar_rules(
         (3, "Third Term", False),
     ]
     assert listing[0]["is_current"] is True
+
+
+async def test_the_term_running_today_becomes_current_when_there_is_none(
+    client: httpx.AsyncClient, container: Container, mailbox: Mailbox
+) -> None:
+    d = await register_and_verify(client, container, mailbox, slug="nowterm", email="h@nowterm.ng")
+    h = bearer(d)
+    today = date.today()
+    session = await client.post(
+        f"{API}/sessions",
+        headers=h,
+        json={
+            "name": "This year",
+            "starts_on": str(today - timedelta(days=60)),
+            "ends_on": str(today + timedelta(days=300)),
+        },
+    )
+    assert session.status_code == 201, session.text
+    sid = session.json()["id"]
+    later = await client.post(
+        f"{API}/sessions/{sid}/terms",
+        headers=h,
+        json={
+            "starts_on": str(today + timedelta(days=100)),
+            "ends_on": str(today + timedelta(days=180)),
+        },
+    )
+    assert later.json()["is_current"] is False  # not running today
+    running = await client.post(
+        f"{API}/sessions/{sid}/terms",
+        headers=h,
+        json={
+            "starts_on": str(today - timedelta(days=30)),
+            "ends_on": str(today + timedelta(days=30)),
+        },
+    )
+    assert running.status_code == 201, running.text
+    assert running.json()["is_current"] is True
+    # Once a term is current, adding another never moves it.
+    other = await client.post(
+        f"{API}/sessions/{sid}/terms",
+        headers=h,
+        json={
+            "starts_on": str(today + timedelta(days=200)),
+            "ends_on": str(today + timedelta(days=280)),
+        },
+    )
+    assert other.json()["is_current"] is False
+    listing = (await client.get(f"{API}/sessions", headers=h)).json()
+    assert [t["is_current"] for t in listing[0]["terms"]].count(True) == 1
 
 
 async def test_classes_subjects_and_enrolment(

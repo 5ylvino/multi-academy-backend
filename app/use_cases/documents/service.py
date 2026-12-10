@@ -144,7 +144,9 @@ class Documents:
             actor,
             DocumentKind.FEE_STATEMENT,
             subject_id=student_id,
-            reference="statement",
+            # Dated, so files from different days don't share a name (and the name doesn't
+            # repeat "statement", which the kind already says).
+            reference=self._clock.now().date().isoformat(),
             content=content,
             with_class=True,
         )

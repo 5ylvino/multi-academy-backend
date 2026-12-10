@@ -271,6 +271,13 @@ async def test_term_billing_payments_credit_and_refunds(
     replay = await client.post(f"{FIN}/payments", headers={**bearer(b), **_key(2)}, json=body)
     assert replay.status_code == 200
     assert replay.headers["idempotent-replayed"] == "true"
+    # "owing" lists unpaid and part-paid invoices together; "issued" alone misses part-paid.
+    owing = await client.get(f"{FIN}/invoices", headers=bearer(b), params={"status": "owing"})
+    owing_ids = {i["id"] for i in owing.json()["items"]}
+    assert term_invoice["id"] in owing_ids
+    assert s2_inv["id"] in owing_ids
+    issued = await client.get(f"{FIN}/invoices", headers=bearer(b), params={"status": "issued"})
+    assert term_invoice["id"] not in {i["id"] for i in issued.json()["items"]}
     assert replay.json()["id"] == paid.json()["id"]
     clash = await client.post(
         f"{FIN}/payments",

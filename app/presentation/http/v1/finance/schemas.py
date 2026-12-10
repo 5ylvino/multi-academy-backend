@@ -263,6 +263,10 @@ class StatementResponse(ApiModel):
     credit: MoneyModel
     net_due: MoneyModel
     lines: list[StatementLineModel]
+    online_payments: bool = Field(
+        default=False,
+        description="True when the school takes online payments now, so a family can pay here.",
+    )
 
 
 class TrialBalanceRowModel(ApiModel):

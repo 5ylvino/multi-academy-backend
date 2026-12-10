@@ -323,7 +323,14 @@ async def list_invoices(
     uc: UseCasesDep,
     student_id: UUID | None = None,
     term_id: UUID | None = None,
-    status_filter: Annotated[str | None, Query(alias="status", max_length=20)] = None,
+    status_filter: Annotated[
+        str | None,
+        Query(
+            alias="status",
+            max_length=20,
+            description="issued, partially_paid, paid or void; or owing for unpaid and part paid",
+        ),
+    ] = None,
     cursor: CursorQuery = None,
     limit: LimitQuery = 50,
 ) -> InvoicePage:

@@ -42,6 +42,8 @@ class StatementView:
     credit: MoneyView
     net_due: MoneyView
     lines: list[StatementLine]
+    #: Whether a family can pay this school online now (turned on and a gateway connected).
+    online_payments: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +74,10 @@ class Statements:
             payments = await uow.finance.payments_of_student(student_id)
             refunds = await uow.finance.refunds_of_student(student_id)
             balance = await uow.finance.student_balance(student_id, settings.currency)
+            online = (
+                settings.online_payments_enabled
+                and await uow.online_payments.get_gateway() is not None
+            )
 
         events: list[tuple[datetime, str, str, str, int, int]] = []
         invoiced = paid = refunded = 0
@@ -141,6 +147,7 @@ class Statements:
             credit=MoneyView.of(balance.credit),
             net_due=MoneyView.of(balance.net_due),
             lines=lines,
+            online_payments=online,
         )
 
     async def trial_balance(self, actor: Principal) -> TrialBalanceView:

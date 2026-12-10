@@ -46,6 +46,9 @@ from app.use_cases.shared.principal import Principal
 MAX_RUN_STUDENTS = 3000
 INVOICE_SERIES = "invoice"
 FAMILY_ROLES = frozenset({SchoolRole.PARENT.value, SchoolRole.STUDENT.value})
+#: A list filter, not a status: invoices with money still to pay (unpaid or part paid).
+OWING = "owing"
+OWING_STATUSES = frozenset({InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID})
 
 
 def invoice_number(value: int, year: int) -> str:
@@ -500,8 +503,12 @@ class Billing:
         limit: int,
     ) -> Page[InvoiceView]:
         actor.require_realm(Realm.SCHOOL)
+        status_filter: InvoiceStatus | frozenset[InvoiceStatus] | None
         try:
-            status_filter = InvoiceStatus(status) if status else None
+            if status == OWING:
+                status_filter = OWING_STATUSES
+            else:
+                status_filter = InvoiceStatus(status) if status else None
         except ValueError as exc:
             raise ValidationFailed("Unknown status.", details={"field": "status"}) from exc
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id), read_only=True) as uow:

@@ -322,7 +322,8 @@ class LookupKind(StrEnum):
     STUDENT = "student"
     PARENT = "parent"
     STAFF = "staff"
-    #: Staff and parents: the people a member of staff can write to.
+    #: The people the caller can write to: staff and parents for a member of staff, staff only
+    #: (who have joined, across the school) for a parent.
     CONTACT = "contact"
 
 
@@ -339,7 +340,8 @@ _KIND_ROLES: dict[LookupKind, frozenset[str]] = {
 def may_look_up(actor: Principal, kind: LookupKind) -> bool:
     """Name search for forms. The people directory (``users:read``) can find anyone; otherwise
     a person finds only who their own work needs: students with ``students:read``, parents when
-    they write to families or keep student records, and fellow staff when they are staff."""
+    they write to families or keep student records, fellow staff when they are staff, and the
+    school's staff when a parent writes to the school."""
     allows = actor.permissions.allows
     if allows("users:read"):
         return True
@@ -352,7 +354,8 @@ def may_look_up(actor: Principal, kind: LookupKind) -> bool:
         case LookupKind.STAFF:
             return is_staff
         case LookupKind.CONTACT:
-            return is_staff and allows("correspondence:manage")
+            parent = SchoolRole.PARENT.value in actor.roles
+            return (is_staff or parent) and allows("correspondence:manage")
 
 
 class LookUpSchoolUsers:
@@ -391,11 +394,25 @@ class LookUpSchoolUsers:
             roles = frozenset({role})
         if not may_look_up(actor, wanted):
             raise PermissionDenied("You can't look up these people.")
+        # A parent writing to the school may reach any member of staff who has joined, but
+        # never other parents or students (the conversation rules refuse those anyway).
+        family_contact = (
+            wanted is LookupKind.CONTACT
+            and not set(actor.roles) & STAFF_ROLES
+            and not actor.permissions.allows("users:read")
+        )
+        if family_contact:
+            roles = roles & STAFF_ROLES
+            active_only = True
+            if not roles:
+                raise ValidationFailed(
+                    "That role isn't part of this search.", details={"field": "role"}
+                )
         tenant_id = actor.school_tenant_id
         async with self._uow_factory(Scope.tenant(tenant_id), read_only=True) as uow:
             scope = await scope_of(uow, actor)
             within = None
-            if not scope.whole_school:
+            if not scope.whole_school and not family_contact:
                 current = await uow.academics.current_term()
                 within = SectionFilter(
                     section_ids=frozenset(scope.section_ids),

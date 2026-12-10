@@ -213,6 +213,18 @@ async def test_lookup_lets_each_role_find_only_who_its_work_needs(
     assert all(i["status"] == "active" for i in active.json()["items"])
     assert all("parent" not in i["roles"] for i in active.json()["items"])
 
+    # A parent writing to the school finds staff who have joined, never other families.
+    parent = await _accept(client, container, mailbox, "cedar", "mum@cedar.ng")
+    school = await look(parent, kind="contact", q="Chidi")
+    assert school.status_code == 200, school.text
+    school_items = school.json()["items"]
+    assert school_items
+    assert all(i["status"] == "active" for i in school_items)
+    assert all(not {"parent", "student"} & set(i["roles"]) for i in school_items)
+    assert (await look(parent, kind="contact", q="Chidi", role="parent")).status_code == 422
+    assert (await look(parent, kind="student", q="Chidi")).status_code == 403
+    assert (await look(parent, kind="staff", q="Chidi")).status_code == 403
+
     assert (await look(director, kind="student", q="C")).status_code == 422
     assert (await look(director, kind="wizard", q="Chidi")).status_code == 422
     assert (await look(director, kind="student", q="Chidi", role="guard")).status_code == 422

@@ -210,7 +210,7 @@ merge commit, so the commit ids below are still on `main`. platform-api is not d
 43. `0043` `seo_site_settings` (one row) and `seo_pages` (platform-level; anyone reads, platform scope writes), seeded with the landing page's metadata and the school app's register and sign-in pages; pages are unique per (`app`, `path`)
 44. `0044` SEO for the school app only: drops the website's rows, `seo_pages.faq` and `seo_site_settings.robots_rules`, and limits `seo_pages.app` to `school_app`
 
-**Quality at last run (10 Dec 2026):** 959 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run (10 Dec 2026):** 960 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -230,6 +230,12 @@ probed. The backend kept data in scope everywhere, with two gaps now fixed: name
 teachers and the bursar couldn't pick a student) and safeguarding cases, counts and case pages now
 limited to a section lead's sections. Open for the owner: `clinic:manage` on `school_admin` lets the
 school admin read the nurse's private notes; remove it from that role if that isn't wanted.
+Second round, same branch: parents may look up active staff as message contacts (`kind=contact`,
+staff roles only); `GET /students/{id}/statement` returns `online_payments` (on and a gateway
+connected) so the app hides "Pay online" otherwise; `GET /invoices?status=owing` lists issued and
+part-paid invoices together; staff check-in history and day registers start from the day a person
+joined; a new term that covers today becomes current when there is none; the fee statement PDF's
+reference is the day it was printed.
 
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:
@@ -439,6 +445,9 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | `seo:write` is held by the owner role only | Search settings change how the company appears on Google; other console roles get read access through their read-only set |
 | Pickers search through `GET /users/lookup`, not the directory | The directory returns emails and phone numbers and needs `users:read`. A picker needs only a name, so each role may search the kinds of people its own work involves (a guard finds students, a teacher finds parents to write to), within its sections, 20 at most, with a search term of 2 or more characters |
 | Safeguarding cases follow section limits | A section lead must only see concerns about students in their sections; whole-school roles still see every case |
+| Parents look up staff only, active only | A parent needs to write to the school, not search other families or students; invited staff who never joined can't read a message |
+| `status=owing` is a list filter, not an invoice status | The bursar's daily question is "who still owes", which spans issued and part-paid; a stored status would duplicate what the amounts already say |
+| Check-in history starts on the day a person joined | Otherwise a new teacher shows as absent for every day before they had an account |
 | A reorder level of 0 means "don't watch this item" | Otherwise every new item with no level set showed as running low once it ran out |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 
