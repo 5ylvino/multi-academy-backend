@@ -22,6 +22,14 @@ def test_bursar_processes_payments_but_cannot_approve_results() -> None:
     assert not perms.allows("results:approve")
 
 
+def test_office_staff_have_no_part_in_tests() -> None:
+    # Only leaders and a subject's teachers write and list tests (``cbt:manage``), and
+    # ``cbt:read`` is the parents' view of their child's, so office staff hold neither.
+    perms = PermissionSet.for_school([SchoolRole.ADMINISTRATIVE_STAFF])
+    assert not perms.allows("cbt:read")
+    assert not perms.allows("cbt:manage")
+
+
 def test_director_cannot_process_payments() -> None:
     assert not PermissionSet.for_school([SchoolRole.DIRECTOR]).allows("payments:process")
 

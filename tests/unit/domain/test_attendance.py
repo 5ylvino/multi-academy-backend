@@ -147,6 +147,14 @@ def test_day_status() -> None:
     )
 
 
+def test_first_day_skips_a_day_whose_window_closed_before_joining() -> None:
+    s = _settings()
+    monday = date(2026, 11, 2)
+    assert s.first_day(datetime.combine(monday, time(7))) == monday
+    assert s.first_day(datetime.combine(monday, time(9))) == monday  # window still open
+    assert s.first_day(datetime.combine(monday, time(11))) == date(2026, 11, 3)
+
+
 def test_location_matching() -> None:
     optional = _settings()
     assert optional.match_site(None, None) is None

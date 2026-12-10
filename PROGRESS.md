@@ -210,7 +210,7 @@ merge commit, so the commit ids below are still on `main`. platform-api is not d
 43. `0043` `seo_site_settings` (one row) and `seo_pages` (platform-level; anyone reads, platform scope writes), seeded with the landing page's metadata and the school app's register and sign-in pages; pages are unique per (`app`, `path`)
 44. `0044` SEO for the school app only: drops the website's rows, `seo_pages.faq` and `seo_site_settings.robots_rules`, and limits `seo_pages.app` to `school_app`
 
-**Quality at last run (10 Dec 2026):** 960 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run (10 Dec 2026):** 962 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -236,6 +236,13 @@ connected) so the app hides "Pay online" otherwise; `GET /invoices?status=owing`
 part-paid invoices together; staff check-in history and day registers start from the day a person
 joined; a new term that covers today becomes current when there is none; the fee statement PDF's
 reference is the day it was printed.
+Third round, same branch (every one of the 16 roles signed in on a private seeded copy and did its
+everyday tasks): a second clinic visit for a student with one open answers 409 `already_in_clinic`
+with the open visit's id; `administrative_staff` no longer holds `cbt:manage` and `cbt:read`
+(the office has no part in tests and the grants did nothing); a person who joins after the day's
+check-in window closed starts on the next day (`AttendanceSettings.first_day`), so they aren't
+marked absent for it. Still open for the owner: `clinic:manage` on `school_admin` and
+`administrative_staff`, and no announcements or messages for `assistant_head_teacher`.
 
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:

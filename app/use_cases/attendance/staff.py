@@ -283,7 +283,7 @@ class StaffAttendance:
             check_ins = {c.staff_id: c for c in await uow.attendance.check_ins_for_day(day)}
         rows = []
         for person in staff:
-            if _joined_on(person.created_at, local_now) > day:
+            if _first_day(person.created_at, local_now, settings) > day:
                 continue  # not on the staff yet that day
             found = check_ins.get(person.id)
             rows.append(
@@ -324,9 +324,9 @@ class StaffAttendance:
                 for c in await uow.attendance.check_ins_for_staff(actor.user_id, start, end)
             }
             me = await uow.users.get(actor.user_id)
-        # Days before the person joined the school aren't absences.
+        # Days before the person could first check in aren't absences.
         if me is not None:
-            start = max(start, _joined_on(me.created_at, local_now))
+            start = max(start, _first_day(me.created_at, local_now, settings))
         views = []
         day = end
         while day >= start:
@@ -347,6 +347,5 @@ class StaffAttendance:
         return views
 
 
-def _joined_on(created_at: datetime, local_now: datetime) -> date:
-    """The school-local day an account was added: the first day attendance applies to it."""
-    return created_at.astimezone(local_now.tzinfo).date()
+def _first_day(created_at: datetime, local_now: datetime, settings: AttendanceSettings) -> date:
+    return settings.first_day(created_at.astimezone(local_now.tzinfo))

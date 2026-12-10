@@ -195,7 +195,7 @@ on an error without a `code`, or if the director's session stops working.
 | GET/POST | `/api/v1/safeguarding/concerns`, `/{id}`, `/{id}/notes`, `/referrals`, `/lead`, `/status`, `/counts` | `safeguarding:manage` (safeguarding leads) |
 | GET/PUT | `/api/v1/clinic/students/{id}/record` | the student, their guardians, or `clinic:manage` (nurse); staff views are logged |
 | GET | `/api/v1/clinic/students/{id}/alert` | staff with `clinic:read`: allergies and the shared note only |
-| GET/POST/PATCH | `/api/v1/clinic/visits`, `/{id}`, `/{id}/close` | `clinic:manage`; guardians list their child's visits |
+| GET/POST/PATCH | `/api/v1/clinic/visits`, `/{id}`, `/{id}/close` | `clinic:manage`; guardians list their child's visits. POST answers 409 `already_in_clinic` (with `details.visit_id`) while the student has an open visit |
 | GET/POST/DELETE | `/api/v1/gate/students/{id}/collectors`, `/gate/collectors/{id}` | the student's guardians or `students:update` (office) |
 | GET/PUT | `/api/v1/assessment/schemes/{level}`, `/assessment/scales/{level}` | GET: `results:read`; PUT: `grading:manage` |
 | GET/PUT | `/api/v1/assessment/sheet`, `/sheet/marks`, `/sheet/exemptions` | the subject's teacher (`results:create`) or `results:approve`; the class teacher and `results:view_all` can read |

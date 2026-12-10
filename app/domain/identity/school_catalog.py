@@ -550,8 +550,6 @@ SCHOOL_ROLE_PERMISSIONS: MappingProxyType[SchoolRole, frozenset[str]] = MappingP
                 "budgets:manage",
                 "budgets:read",
                 "calendar:manage",
-                "cbt:manage",
-                "cbt:read",
                 "classes:read",
                 "clinic:manage",
                 "clinic:read",
