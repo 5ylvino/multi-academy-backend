@@ -2,6 +2,8 @@
 
 Every outside service MA-SMS calls has its own guide here: the key it needs, where the key goes,
 how to get it, what to check after, and what to watch over time.
+The web client has its own guides for the parts it touches (Paystack checkout, YouTube
+thumbnails, Google verification, Vercel) in the client repository's `docs/external-services/`.
 
 | Service | Used for | Who sets it up | Where the keys go | Required? | Guide |
 | --- | --- | --- | --- | --- | --- |
