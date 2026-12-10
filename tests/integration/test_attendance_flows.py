@@ -203,6 +203,26 @@ async def test_register_lifecycle(
     )
     assert peer.status_code == 403
 
+    # A parent sees their own child's summary, and no other child's.
+    parent = await _member(
+        client, container, mailbox, sc["director"], slug="reg", email="p@reg.ng", role="parent"
+    )
+    linked = await client.post(
+        f"/api/v1/users/{sc['s1']['user_id']}/guardians",
+        headers=bearer(sc["director"]),
+        json={"parent_id": parent["user_id"], "relationship": "mother"},
+    )
+    assert linked.status_code == 201, linked.text
+    child = await client.get(
+        f"{ATT}/students/{sc['s1']['user_id']}/summary", headers=bearer(parent)
+    )
+    assert child.status_code == 200, child.text
+    assert child.json()["attendance_rate"] == 1.0
+    other = await client.get(
+        f"{ATT}/students/{sc['s2']['user_id']}/summary", headers=bearer(parent)
+    )
+    assert other.status_code == 403
+
 
 async def test_register_rules(
     client: httpx.AsyncClient, container: Container, mailbox: Mailbox

@@ -248,6 +248,17 @@ named person as a custom capability; `assistant_head_teacher` gets announcements
 `correspondence:manage`, and read-only `lesson_notes:read`, `timetable:read`,
 `student_attendance:read` and `student_attendance:view_all` (section-limited).
 
+**Findings re-check (10 Dec 2026, `fix/role-testing-bugs`):** `POST /api/v1/schools/{slug}/invites/preview`
+(public, token in the body, rate-limited 60 per 10 minutes per IP) returns the school's name, the
+invitee's name and roles and a `state` of `pending`, `used` or `expired`, so the invitation page
+can greet the person (`PreviewInvite`, `Invitation.state`). Everyone expected to check in can:
+`it_admin`, `administrative_staff`, `driver`, `guard` and `nurse` hold `staff_attendance:create`
+and `staff_attendance:read`. Every role an announcement can reach can read it: `it_admin` gets
+`announcements:read` and `notifications:view`, `bursar` `announcements:read`, and
+`administrative_staff` `notifications:view` (test: `test_everyone_an_announcement_can_reach_can_read_it`).
+Students and parents no longer hold `assignments:read` (no page used it). A parent can read their
+own children's attendance summary (`GET /attendance/students/{id}/summary`), and no other child's.
+
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:
 
