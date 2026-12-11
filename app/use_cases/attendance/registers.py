@@ -1,7 +1,8 @@
 """Student registers: who may take them, the daily register, corrections and summaries.
 
-Access: anyone with ``student_attendance:view_all`` covers the whole school. Everyone else
-needs a role permission and must teach the class (homeroom or one of its subjects).
+Access: anyone with ``student_attendance:view_all`` covers every class in their sections (the
+whole school for whole-school leaders). Everyone else needs a role permission and must teach the
+class (homeroom or one of its subjects).
 """
 
 from __future__ import annotations
@@ -393,7 +394,7 @@ class StudentRegisters:
     async def summary(
         self, actor: Principal, student_id: UUID, *, start: date | None, end: date | None
     ) -> SummaryView:
-        """Defaults to the current term. Students may see their own."""
+        """Defaults to the current term. Students may see their own; parents their children's."""
         actor.require_realm(Realm.SCHOOL)
         actor.require("student_attendance:read")
         tenant_id = actor.school_tenant_id
@@ -407,7 +408,10 @@ class StudentRegisters:
                 raise ValidationFailed(
                     "Pick a range of up to 400 days.", details={"field": "range"}
                 )
-            if actor.user_id != student_id:
+            is_family = actor.user_id == student_id or await uow.guardians.is_guardian(
+                actor.user_id, student_id
+            )
+            if not is_family:
                 class_id = (
                     await uow.academics.class_of_student(student_id, term.session_id)
                     if term

@@ -4,7 +4,7 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 1 Dec 2026. PR #1 is merged to `main` after a production review; the frontend
+Last updated: 10 Dec 2026. Role-testing fixes (branch `fix/role-testing-bugs`): `GET /api/v1/users/lookup` lets each role search only the people its work needs (gate, clinic, safeguarding, messages, fees), safeguarding cases follow section limits, and Store items with no reorder level are never "low". Earlier, 1 Dec 2026: PR #1 is merged to `main` after a production review; the frontend
 (web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added. SEO for the school app's sign-in and register pages is managed in the owner console; each page is served by `GET /api/v1/school-app/pages/{slug}` as `{ data, seo }` (migrations `0043` and `0044`; the website's SEO was dropped). `.env.example` now lists every
 setting with a comment and works as is for a local run; migrations read `MASMS_MIGRATION_DATABASE_URL`
 from `.env` too. **The repo is now platform-api only, at the root** (moved out of `platform-api/` with
@@ -210,7 +210,7 @@ merge commit, so the commit ids below are still on `main`. platform-api is not d
 43. `0043` `seo_site_settings` (one row) and `seo_pages` (platform-level; anyone reads, platform scope writes), seeded with the landing page's metadata and the school app's register and sign-in pages; pages are unique per (`app`, `path`)
 44. `0044` SEO for the school app only: drops the website's rows, `seo_pages.faq` and `seo_site_settings.robots_rules`, and limits `seo_pages.app` to `school_app`
 
-**Quality at last run:** 945 tests pass, coverage 92%, ruff, mypy --strict and the 5
+**Quality at last run (10 Dec 2026):** 962 tests pass, coverage 92%, ruff, mypy --strict and the 5
 import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
@@ -218,11 +218,67 @@ session). Build it once locally: `docker compose up --build`.
 
 ## 5. In progress and next
 
+**Environment settings (10 Dec 2026):** every `Settings` field (69) is in `.env.example` with a
+comment; the top of the file now has the production checklist, and `[prod]` marks every value the
+production guard checks. Production refuses to start while `MASMS_PLATFORM_BANK_TRANSFER_DETAILS`
+still holds the example placeholder. `tests/unit/infrastructure/test_settings.py` builds settings
+with `_env_file=None`, so a developer's own `.env` can't change its result.
+
+**External services guides (10 Dec 2026):** one guide per outside service in
+[docs/external-services/](docs/external-services/README.md) (owner's choice: one file per API, not
+one combined file): `paystack.md` (each school's account and the platform's), `email-smtp.md`,
+`object-storage.md`, `anthropic-ai-tutor.md`, `youtube-video-picks.md` and
+`search-verification.md`. Each gives the key, where it goes, how to get it, what to check after
+and what to watch. The index has the overview table, the self-generated secrets, hosting and the
+launch and review checklist. A new provider gets its own file and a row in the index.
+
+**Pay by transfer (10 Dec 2026, branch `fix/role-testing-bugs`):** `GET /students/{id}/statement`
+also returns the school's `bank_accounts`, `payment_instructions` and `payment_proofs` (whether
+receipts may be uploaded), so a family sees how to pay by transfer when online payment is off. The
+statement was already limited to the child's own family and staff with `invoices:read`, and these
+are the details the school publishes for parents. Covered in
+`tests/integration/test_online_payments.py::test_online_payments_must_be_switched_on`.
+
 **Deploys are off (owner, 1 Dec 2026).** The old "Build and deploy production" workflow (old
 services to the Contabo VPS) was first disabled, then deleted with the old services; it is on the
 `legacy-final` branch. There is no deploy workflow now. Add one for platform-api only when the
 owner picks hosting. CI (`.github/workflows/ci.yml`) runs only the platform-api job. Removing the
 code does not stop anything still running on the VPS.
+
+**Role testing (10 Dec 2026, branch `fix/role-testing-bugs`):** every school role was signed in and
+probed. The backend kept data in scope everywhere, with two gaps now fixed: name search for pickers
+(`GET /users/lookup`, before this only `users:read` could search, so guards, nurses, drivers,
+teachers and the bursar couldn't pick a student) and safeguarding cases, counts and case pages now
+limited to a section lead's sections. (The `clinic:manage` question is decided below.)
+Second round, same branch: parents may look up active staff as message contacts (`kind=contact`,
+staff roles only); `GET /students/{id}/statement` returns `online_payments` (on and a gateway
+connected) so the app hides "Pay online" otherwise; `GET /invoices?status=owing` lists issued and
+part-paid invoices together; staff check-in history and day registers start from the day a person
+joined; a new term that covers today becomes current when there is none; the fee statement PDF's
+reference is the day it was printed.
+Third round, same branch (every one of the 16 roles signed in on a private seeded copy and did its
+everyday tasks): a second clinic visit for a student with one open answers 409 `already_in_clinic`
+with the open visit's id; `administrative_staff` no longer holds `cbt:manage` and `cbt:read`
+(the office has no part in tests and the grants did nothing); a person who joins after the day's
+check-in window closed starts on the next day (`AttendanceSettings.first_day`), so they aren't
+marked absent for it. Owner decisions (10 Dec 2026): `clinic:manage` (clinic records and the
+nurse's private notes) is for the nurse and the director only, so `school_admin` and
+`administrative_staff` keep `clinic:read` (medical alert) and a school grants `clinic:manage` to a
+named person as a custom capability; `assistant_head_teacher` gets announcements (read, create,
+`school_wide`, which reaches only their own sections), `notifications:view`,
+`correspondence:manage`, and read-only `lesson_notes:read`, `timetable:read`,
+`student_attendance:read` and `student_attendance:view_all` (section-limited).
+
+**Findings re-check (10 Dec 2026, `fix/role-testing-bugs`):** `POST /api/v1/schools/{slug}/invites/preview`
+(public, token in the body, rate-limited 60 per 10 minutes per IP) returns the school's name, the
+invitee's name and roles and a `state` of `pending`, `used` or `expired`, so the invitation page
+can greet the person (`PreviewInvite`, `Invitation.state`). Everyone expected to check in can:
+`it_admin`, `administrative_staff`, `driver`, `guard` and `nurse` hold `staff_attendance:create`
+and `staff_attendance:read`. Every role an announcement can reach can read it: `it_admin` gets
+`announcements:read` and `notifications:view`, `bursar` `announcements:read`, and
+`administrative_staff` `notifications:view` (test: `test_everyone_an_announcement_can_reach_can_read_it`).
+Students and parents no longer hold `assignments:read` (no page used it). A parent can read their
+own children's attendance summary (`GET /attendance/students/{id}/summary`), and no other child's.
 
 In progress: finishing the backend (owner, 28 Nov 2026: "Do not stop until when you're done
 100% on the back end"). Order of work:
@@ -430,6 +486,12 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 | SEO image and canonical addresses are https or a path on the site | They are printed into every public page; refusing other schemes, credentials and odd ports stops them being used to point visitors or crawlers somewhere unsafe |
 | SEO covers only the school app's signed-out pages | Sylvester asked for SEO focused only on the school app, so the website's SEO, robots rules and FAQ were removed (migration 0044). Only `/register` and `/sign-in` are public; everything behind sign-in must never be indexed, so the API refuses other school app paths rather than trusting the console |
 | `seo:write` is held by the owner role only | Search settings change how the company appears on Google; other console roles get read access through their read-only set |
+| Pickers search through `GET /users/lookup`, not the directory | The directory returns emails and phone numbers and needs `users:read`. A picker needs only a name, so each role may search the kinds of people its own work involves (a guard finds students, a teacher finds parents to write to), within its sections, 20 at most, with a search term of 2 or more characters |
+| Safeguarding cases follow section limits | A section lead must only see concerns about students in their sections; whole-school roles still see every case |
+| Parents look up staff only, active only | A parent needs to write to the school, not search other families or students; invited staff who never joined can't read a message |
+| `status=owing` is a list filter, not an invoice status | The bursar's daily question is "who still owes", which spans issued and part-paid; a stored status would duplicate what the amounts already say |
+| Check-in history starts on the day a person joined | Otherwise a new teacher shows as absent for every day before they had an account |
+| A reorder level of 0 means "don't watch this item" | Otherwise every new item with no level set showed as running low once it ran out |
 | DejaVu Sans embedded in the image | The standard PDF fonts can't print Ọ, Ṣ, Ẹ or ₦, which appear in most Nigerian names and every fee document |
 
 ## 7. Conventions

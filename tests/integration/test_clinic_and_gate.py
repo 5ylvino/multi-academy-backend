@@ -128,6 +128,13 @@ async def test_health_record_and_clinic_visit(
     )
     assert opened.status_code == 201, opened.text
     visit_id = opened.json()["id"]
+    # One visit at a time: a second while the first is open is refused and points to it.
+    twice = await client.post(
+        f"{CL}/visits", headers=bearer(nurse), json={"student_id": s1, "complaint": "Again"}
+    )
+    assert twice.status_code == 409
+    assert twice.json()["code"] == "already_in_clinic"
+    assert twice.json()["details"]["visit_id"] == visit_id
     hot = await client.patch(
         f"{CL}/visits/{visit_id}", headers=bearer(nurse), json={"temperature_dc": 500}
     )

@@ -237,6 +237,8 @@ class SqlUserRepository:
         cursor: str | None,
         limit: int,
         within: SectionFilter | None = None,
+        any_roles: frozenset[str] | None = None,
+        active_only: bool = False,
     ) -> Page[UserAccount]:
         stmt = (
             select(SchoolUserRow)
@@ -248,6 +250,10 @@ class SqlUserRepository:
             stmt = stmt.where(_within(tenant_id, within))
         if role:
             stmt = stmt.where(SchoolUserRow.roles.contains([role]))
+        if any_roles is not None:
+            stmt = stmt.where(SchoolUserRow.roles.overlap(sorted(any_roles)))
+        if active_only:
+            stmt = stmt.where(SchoolUserRow.status == UserStatus.ACTIVE.value)
         if search:
             pattern = f"%{search.replace('%', '').replace('_', '')}%"
             by_admission = exists().where(

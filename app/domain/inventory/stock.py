@@ -157,7 +157,8 @@ class StockItem(AggregateRoot):
 
     @property
     def is_low(self) -> bool:
-        return self.active and self.on_hand <= self.reorder_level
+        """At or below a reorder level that has been set. A level of 0 means "don't watch"."""
+        return self.active and self.reorder_level > 0 and self.on_hand <= self.reorder_level
 
     def move(
         self,

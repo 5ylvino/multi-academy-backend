@@ -253,7 +253,22 @@ async def test_heads_and_staff_see_only_their_section(
     assert await managed(head) == ["Sports day"]
     assert await managed(principal) == ["Exams"]
 
-    # The staff register: each head sees their own section's staff.
+    # The staff register: each head sees their own section's staff. Check-in is open all day,
+    # every day, so staff added during the test count today whatever the time.
+    current = (await client.get("/api/v1/attendance/staff/settings", headers=bearer(d))).json()
+    opened = await client.put(
+        "/api/v1/attendance/staff/settings",
+        headers=bearer(d),
+        json={
+            **current,
+            "window_opens": "00:00:00",
+            "late_after": "23:59:58",
+            "window_closes": "23:59:59",
+            "business_days": [1, 2, 3, 4, 5, 6, 7],
+        },
+    )
+    assert opened.status_code == 200, opened.text
+
     async def register(who: dict[str, Any]) -> set[str]:
         r = await client.get("/api/v1/attendance/staff/register", headers=bearer(who))
         assert r.status_code == 200, r.text

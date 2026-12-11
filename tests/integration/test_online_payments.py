@@ -196,6 +196,33 @@ async def test_online_payments_must_be_switched_on(
     off = await _start(client, parent, sc["s1"])
     assert off.status_code == 403
     assert off.json()["code"] == "online_payments_off"
+    # The family's statement says so up front, so the page doesn't offer the button.
+    assert (await _statement(client, parent, sc["s1"]))["online_payments"] is False
+    # Instead it carries what a parent needs to pay by transfer and send the receipt.
+    saved = await client.put(
+        f"{FIN}/settings",
+        headers=bearer(b),
+        json={
+            "currency": "NGN",
+            "default_due_days": 14,
+            "payment_instructions": "Use the admission number as the narration.",
+            "bank_accounts": [
+                {
+                    "bank_name": "GTBank",
+                    "account_name": "Payoff School",
+                    "account_number": "0123456789",
+                }
+            ],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    transfer = await _statement(client, parent, sc["s1"])
+    assert transfer["online_payments"] is False
+    assert transfer["bank_accounts"] == [
+        {"bank_name": "GTBank", "account_name": "Payoff School", "account_number": "0123456789"}
+    ]
+    assert transfer["payment_instructions"] == "Use the admission number as the narration."
+    assert transfer["payment_proofs"] is True
 
     bad_key = await client.put(
         f"{FIN}/payment-gateway",
@@ -331,8 +358,10 @@ async def test_disconnecting_stops_new_payments_but_finishes_old_ones(
 ) -> None:
     sc = await _ready(client, container, mailbox, "payunplug")
     b, parent = sc["bursar"], sc["parent"]
+    assert (await _statement(client, parent, sc["s1"]))["online_payments"] is True
     checkout = (await _start(client, parent, sc["s1"])).json()
     assert (await client.delete(f"{FIN}/payment-gateway", headers=bearer(b))).status_code == 204
+    assert (await _statement(client, parent, sc["s1"]))["online_payments"] is False
     settings = (await client.get(f"{FIN}/settings", headers=bearer(b))).json()
     assert settings["online_payments_enabled"] is False
     blocked = await _start(client, parent, sc["s1"], amount_minor=1_000)

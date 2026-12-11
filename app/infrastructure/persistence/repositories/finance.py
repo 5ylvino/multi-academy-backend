@@ -569,7 +569,7 @@ class SqlFinanceRepository:
         *,
         student_id: UUID | None,
         term_id: UUID | None,
-        status: InvoiceStatus | None,
+        status: InvoiceStatus | frozenset[InvoiceStatus] | None,
         cursor: str | None,
         limit: int,
     ) -> Page[Invoice]:
@@ -578,7 +578,9 @@ class SqlFinanceRepository:
             stmt = stmt.where(InvoiceRow.student_id == student_id)
         if term_id is not None:
             stmt = stmt.where(InvoiceRow.term_id == term_id)
-        if status is not None:
+        if isinstance(status, frozenset):
+            stmt = stmt.where(InvoiceRow.status.in_(sorted(s.value for s in status)))
+        elif status is not None:
             stmt = stmt.where(InvoiceRow.status == status.value)
         if cursor:
             stmt = stmt.where(InvoiceRow.id < _decode(cursor))

@@ -263,6 +263,19 @@ class StatementResponse(ApiModel):
     credit: MoneyModel
     net_due: MoneyModel
     lines: list[StatementLineModel]
+    online_payments: bool = Field(
+        default=False,
+        description="True when the school takes online payments now, so a family can pay here.",
+    )
+    bank_accounts: list[BankAccountModel] = Field(
+        default_factory=list, description="The school's accounts for paying by bank transfer."
+    )
+    payment_instructions: str | None = Field(
+        default=None, description="The school's own note on how to pay it."
+    )
+    payment_proofs: bool = Field(
+        default=False, description="True when families may upload a receipt for a transfer."
+    )
 
 
 class TrialBalanceRowModel(ApiModel):

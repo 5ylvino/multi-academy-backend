@@ -3,8 +3,10 @@
 - Any member of staff with ``safeguarding:report`` can record a concern about a student and later
   see what they reported and its status, nothing more.
 - Safeguarding leads (``safeguarding:manage``, by default the director, principal and head
-  teacher; schools can grant it to their designated lead) see every case, add to the chronology,
-  record contact with parents and referrals, assign a case lead and close or reopen cases.
+  teacher; schools can grant it to their designated lead) see the cases about students in their
+  part of the school (whole-school leaders see all, section heads their sections), add to the
+  chronology, record contact with parents and referrals, assign a case lead and close or reopen
+  cases.
 - Leads are told at once in their inbox. Urgent concerns are also emailed to them.
 - Free text is encrypted before it reaches the database. Opening a case is recorded each time;
   the activity log never holds the text itself.
@@ -12,6 +14,7 @@
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -32,6 +35,7 @@ from app.domain.safeguarding.concerns import (
 )
 from app.domain.shared.errors import NotFound, ValidationFailed
 from app.domain.shared.value_objects import Page
+from app.use_cases.academics.sections import scope_of, visible_students
 from app.use_cases.shared import audit
 from app.use_cases.shared.pagination import clamp_limit
 from app.use_cases.shared.ports import Clock, Scope, SecretBox, UnitOfWork, UnitOfWorkFactory
@@ -208,28 +212,62 @@ class Safeguarding:
         if status is not None and status not in {s.value for s in CaseStatus}:
             raise ValidationFailed("Unknown status.", details={"field": "status"})
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id), read_only=True) as uow:
-            page = await uow.safeguarding.search(
-                status=status,
-                student_id=student_id,
-                reported_by=None,
-                cursor=cursor,
-                limit=clamp_limit(limit),
-            )
-            names = await _names(uow, page.items)
-        return Page(items=[_summary(c, names) for c in page.items], next_cursor=page.next_cursor)
+            whole = (await scope_of(uow, actor)).whole_school
+            want = clamp_limit(limit)
+            items: list[Concern] = []
+            after = cursor
+            while True:
+                page = await uow.safeguarding.search(
+                    status=status,
+                    student_id=student_id,
+                    reported_by=None,
+                    cursor=after,
+                    limit=want,
+                )
+                batch = page.items
+                if not whole:
+                    seen = await visible_students(uow, actor, {c.student_id for c in batch})
+                    batch = [c for c in batch if c.student_id in seen]
+                items.extend(batch)
+                after = page.next_cursor
+                if whole or len(items) >= want or after is None:
+                    break
+            if len(items) > want:
+                items = items[:want]
+                after = _cursor_after(items[-1])
+            names = await _names(uow, items)
+        return Page(items=[_summary(c, names) for c in items], next_cursor=after)
 
     async def counts(self, actor: Principal) -> dict[str, int]:
         actor.require_realm(Realm.SCHOOL)
         actor.require(MANAGE)
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id), read_only=True) as uow:
-            return await uow.safeguarding.counts()
+            if (await scope_of(uow, actor)).whole_school:
+                return await uow.safeguarding.counts()
+            counts = {s.value: 0 for s in CaseStatus}
+            counts["urgent_open"] = 0
+            after: str | None = None
+            while True:
+                page = await uow.safeguarding.search(
+                    status=None, student_id=None, reported_by=None, cursor=after, limit=100
+                )
+                seen = await visible_students(uow, actor, {c.student_id for c in page.items})
+                for c in page.items:
+                    if c.student_id not in seen:
+                        continue
+                    counts[c.status.value] += 1
+                    if c.severity is Severity.URGENT and c.status is not CaseStatus.CLOSED:
+                        counts["urgent_open"] += 1
+                after = page.next_cursor
+                if after is None:
+                    return counts
 
     async def open(self, actor: Principal, concern_id: UUID) -> CaseView:
         """The full case. Every opening is recorded in the activity log."""
         actor.require_realm(Realm.SCHOOL)
         actor.require(MANAGE)
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
-            concern, sealed = await self._get(uow, concern_id)
+            concern, sealed = await self._get(uow, actor, concern_id)
             uow.audit(
                 audit.by(
                     actor,
@@ -320,7 +358,7 @@ class Safeguarding:
         actor.require(MANAGE)
         now = self._clock.now()
         async with self._uow_factory(Scope.tenant(actor.school_tenant_id)) as uow:
-            concern, sealed = await self._get(uow, concern_id, for_update=True)
+            concern, sealed = await self._get(uow, actor, concern_id, for_update=True)
             entry = change(concern, now)
             await self._save(uow, concern)
             uow.audit(
@@ -343,10 +381,11 @@ class Safeguarding:
         )
 
     async def _get(
-        self, uow: UnitOfWork, concern_id: UUID, *, for_update: bool = False
+        self, uow: UnitOfWork, actor: Principal, concern_id: UUID, *, for_update: bool = False
     ) -> tuple[Concern, str]:
         found = await uow.safeguarding.get(concern_id, for_update=for_update)
-        if found is None:
+        # A case about a child in another section is treated as not there at all.
+        if found is None or not await visible_students(uow, actor, {found[0].student_id}):
             raise NotFound("Concern not found.")
         return found
 
@@ -384,6 +423,11 @@ def _is_lead(user: UserAccount) -> bool:
     return PermissionSet.for_realm(
         Realm.SCHOOL, user.roles, user.capabilities, primary_owner=user.primary_owner
     ).allows(MANAGE)
+
+
+def _cursor_after(concern: Concern) -> str:
+    """The same cursor the repository hands out: the last row's id, newest first."""
+    return base64.urlsafe_b64encode(concern.id.bytes).decode().rstrip("=")
 
 
 async def _leads(uow: UnitOfWork, tenant_id: UUID) -> list[UserAccount]:

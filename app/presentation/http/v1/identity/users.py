@@ -17,7 +17,11 @@ from app.presentation.http.v1.identity.schemas import SessionResponse
 from app.presentation.http.v1.identity.users_schemas import (
     AcceptInviteRequest,
     DeactivateUserRequest,
+    InvitePreviewRequest,
+    InvitePreviewResponse,
     InviteUserRequest,
+    SchoolUserLookupList,
+    SchoolUserLookupResponse,
     SchoolUserPage,
     SchoolUserResponse,
     UpdateUserRequest,
@@ -47,6 +51,27 @@ async def invite_user(
         ),
     )
     return SchoolUserResponse.model_validate(view)
+
+
+@router.get("/users/lookup", response_model=SchoolUserLookupList)
+async def look_up_users(
+    principal: SchoolPrincipal,
+    uc: UseCasesDep,
+    kind: Annotated[str, Query(max_length=16, description="student, parent, staff or contact")],
+    q: Annotated[str, Query(min_length=2, max_length=100)],
+    role: Annotated[str | None, Query(max_length=40)] = None,
+    active: Annotated[
+        bool, Query(description="Only people who have accepted their invite")
+    ] = False,
+    limit: Annotated[int | None, Query(ge=1, le=20)] = None,
+) -> SchoolUserLookupList:
+    """Name or admission-number search for person pickers. Students need ``students:read``,
+    parents ``correspondence:manage`` or ``students:update``, staff only that you are staff;
+    ``users:read`` finds anyone. No contact details are returned."""
+    found = await uc.look_up_school_users(
+        principal, kind=kind, search=q, role=role, active_only=active, limit=limit
+    )
+    return SchoolUserLookupList(items=[SchoolUserLookupResponse.model_validate(u) for u in found])
 
 
 @router.get("/users", response_model=SchoolUserPage)
@@ -79,6 +104,21 @@ async def accept_invite(
         )
     )
     return session_or_challenge(issued)
+
+
+@router.post("/schools/{slug}/invites/preview", response_model=InvitePreviewResponse)
+async def preview_invite(
+    slug: str, body: InvitePreviewRequest, uc: UseCasesDep, client: ClientInfoDep
+) -> InvitePreviewResponse:
+    """Who the invitation is for and from which school, so the page can greet them. The token
+    goes in the body, never the address, so it stays out of logs."""
+    found = await uc.preview_invite(slug, body.token, client.ip_address)
+    return InvitePreviewResponse(
+        school_name=found.school_name,
+        full_name=found.full_name,
+        roles=list(found.roles),
+        state=found.state,
+    )
 
 
 @router.patch("/users/{user_id}", response_model=SchoolUserResponse)

@@ -15,7 +15,7 @@ from app.use_cases.safeguarding.alerts import SendUrgentConcernAlert
 from app.use_cases.shared.ports import EmailMessage
 from tests.integration.conftest import Mailbox
 from tests.integration.helpers import bearer
-from tests.integration.test_finance_flows import _school
+from tests.integration.test_finance_flows import _member, _school
 
 pytestmark = pytest.mark.integration
 
@@ -242,3 +242,69 @@ async def test_urgent_concern_emails_the_leads(
     assert made.json()["concern"]["id"] in box.sent[0].text
     counts = (await client.get(f"{SG}/counts", headers=bearer(sc["director"]))).json()
     assert counts["urgent_open"] == 1
+
+
+async def test_section_leads_see_only_their_sections_cases(
+    client: httpx.AsyncClient, container: Container, mailbox: Mailbox
+) -> None:
+    sc = await _school(client, container, mailbox, "sgsec")
+    director = sc["director"]
+    principal = await _member(
+        client,
+        container,
+        mailbox,
+        director,
+        slug="sgsec",
+        email="p@sgsec.ng",
+        role="principal",
+        name="Pat Principal",
+    )
+    seen = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    ids = {}
+    # s1 is in P3 (primary), s3 in JSS1 (the principal's secondary section).
+    for key in ("s1", "s3"):
+        made = await client.post(
+            f"{SG}/concerns",
+            headers=bearer(director),
+            json={
+                "student_id": sc[key]["user_id"],
+                "category": "bullying",
+                "severity": "urgent",
+                "account": "Older pupils took her lunch money.",
+                "observed_at": seen,
+            },
+        )
+        assert made.status_code == 201, made.text
+        ids[key] = made.json()["concern"]["id"]
+
+    async def listed(who: dict[str, str]) -> set[str]:
+        r = await client.get(f"{SG}/concerns", headers=bearer(who), params={"limit": 1})
+        assert r.status_code == 200, r.text
+        found = {c["id"] for c in r.json()["items"]}
+        while r.json()["page"]["next_cursor"]:
+            r = await client.get(
+                f"{SG}/concerns",
+                headers=bearer(who),
+                params={"limit": 1, "cursor": r.json()["page"]["next_cursor"]},
+            )
+            found |= {c["id"] for c in r.json()["items"]}
+        return found
+
+    assert await listed(director) == {ids["s1"], ids["s3"]}
+    assert await listed(principal) == {ids["s3"]}
+
+    counts = (await client.get(f"{SG}/counts", headers=bearer(principal))).json()
+    assert counts["open"] == 1
+    assert counts["urgent_open"] == 1
+    assert (await client.get(f"{SG}/counts", headers=bearer(director))).json()["open"] == 2
+
+    other = await client.get(f"{SG}/concerns/{ids['s1']}", headers=bearer(principal))
+    assert other.status_code == 404
+    note = await client.post(
+        f"{SG}/concerns/{ids['s1']}/notes",
+        headers=bearer(principal),
+        json={"text": "Spoke to the class.", "parent_contact": False},
+    )
+    assert note.status_code == 404
+    mine = await client.get(f"{SG}/concerns/{ids['s3']}", headers=bearer(principal))
+    assert mine.status_code == 200, mine.text

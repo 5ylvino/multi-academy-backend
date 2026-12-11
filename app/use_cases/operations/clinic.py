@@ -24,7 +24,7 @@ from app.domain.communication.inbox import Notification, NotificationKind
 from app.domain.identity.roles import Realm, SchoolRole
 from app.domain.operations.clinic import ClinicVisit, HealthRecord, Outcome
 from app.domain.operations.repositories import StoredHealthRecord, StoredVisit
-from app.domain.shared.errors import NotFound, PermissionDenied, ValidationFailed
+from app.domain.shared.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from app.domain.shared.value_objects import Page
 from app.use_cases.academics.sections import (
     ensure_student_in_scope,
@@ -238,6 +238,15 @@ class Clinic:
         async with self._uow_factory(Scope.tenant(tenant_id)) as uow:
             name = await _student(uow, tenant_id, student_id)
             await serve_student(uow, actor, student_id, SectionFeature.CLINIC)
+            already = await uow.clinic.visits(
+                student_id=student_id, open_only=True, since=None, cursor=None, limit=1
+            )
+            if already.items:
+                raise Conflict(
+                    f"{name} is already in the clinic. Add to that visit instead.",
+                    code="already_in_clinic",
+                    details={"visit_id": str(already.items[0].id)},
+                )
             visit = ClinicVisit.open(
                 tenant_id=tenant_id,
                 student_id=student_id,

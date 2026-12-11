@@ -283,6 +283,8 @@ class StaffAttendance:
             check_ins = {c.staff_id: c for c in await uow.attendance.check_ins_for_day(day)}
         rows = []
         for person in staff:
+            if _first_day(person.created_at, local_now, settings) > day:
+                continue  # not on the staff yet that day
             found = check_ins.get(person.id)
             rows.append(
                 StaffRegisterRow(
@@ -321,6 +323,10 @@ class StaffAttendance:
                 c.day: c
                 for c in await uow.attendance.check_ins_for_staff(actor.user_id, start, end)
             }
+            me = await uow.users.get(actor.user_id)
+        # Days before the person could first check in aren't absences.
+        if me is not None:
+            start = max(start, _first_day(me.created_at, local_now, settings))
         views = []
         day = end
         while day >= start:
@@ -339,3 +345,7 @@ class StaffAttendance:
                 )
             day -= timedelta(days=1)
         return views
+
+
+def _first_day(created_at: datetime, local_now: datetime, settings: AttendanceSettings) -> date:
+    return settings.first_day(created_at.astimezone(local_now.tzinfo))

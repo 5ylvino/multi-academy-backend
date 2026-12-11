@@ -137,7 +137,8 @@ async def test_statements_receipts_and_report_cards(
     assert asked.status_code == 202, asked.text
     doc = asked.json()
     assert (doc["status"], doc["kind"]) == ("pending", "fee_statement")
-    assert doc["filename"] == "fee-statement-ada-obi-statement.pdf"
+    assert doc["filename"].startswith("fee-statement-ada-obi-20")
+    assert not doc["filename"].endswith("-statement.pdf")
     again = await client.post(
         f"{DOCS}/fee-statements", headers=bearer(parent), json={"student_id": ada}
     )

@@ -105,3 +105,17 @@ def test_uuid7_ids_are_time_ordered() -> None:
     ids = [new_id() for _ in range(100)]
     assert all(i.version == 7 for i in ids)
     assert [i.bytes[:6] for i in ids] == sorted(i.bytes[:6] for i in ids)
+
+
+def test_invitation_state_follows_use_and_expiry() -> None:
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from app.domain.identity.invite import INVITE_TTL, UserInvite
+
+    now = datetime(2026, 12, 10, tzinfo=UTC)
+    invite = UserInvite.issue(tenant_id=uuid4(), user_id=uuid4(), token_hash="h", now=now)
+    assert invite.state(now) == "pending"
+    assert invite.state(now + INVITE_TTL + timedelta(seconds=1)) == "expired"
+    invite.accept(now)
+    assert invite.state(now) == "used"

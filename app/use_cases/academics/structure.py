@@ -216,6 +216,16 @@ class AcademicCalendar:
             number_terms([*others, term])
             await uow.academics.add_term(term)
             await uow.academics.renumber_terms(others)
+            # A school with no current term yet starts on the one that is running today, so
+            # registers, fees and results have a term without a separate step.
+            today = self._clock.now().date()
+            made_current = (
+                term.starts_on <= today <= term.ends_on
+                and await uow.academics.current_term() is None
+            )
+            if made_current:
+                await uow.academics.make_current(term)
+                term.is_current = True
             uow.audit(
                 audit.by(
                     actor,
@@ -227,6 +237,7 @@ class AcademicCalendar:
                     name=term.name,
                     starts_on=term.starts_on.isoformat(),
                     ends_on=term.ends_on.isoformat(),
+                    made_current=made_current,
                 )
             )
             await uow.commit()

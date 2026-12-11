@@ -54,6 +54,18 @@ async def test_invite_accept_and_sign_in(
     await container.outbox.run_once()
     token = mailbox.last_invite_token("chidi@unity.ng")
 
+    # The invitation page greets the person by name, from the right school, without their email.
+    preview = await client.post("/api/v1/schools/unity/invites/preview", json={"token": token})
+    assert preview.status_code == 200, preview.text
+    assert preview.json() == {
+        "school_name": "Unity Academy",
+        "full_name": "Chidi Okafor",
+        "roles": ["subject_teacher"],
+        "state": "pending",
+    }
+    bogus = await client.post("/api/v1/schools/unity/invites/preview", json={"token": "x" * 32})
+    assert bogus.status_code == 404
+
     weak = await client.post(
         "/api/v1/schools/unity/invites/accept", json={"token": token, "password": "password12"}
     )
@@ -69,6 +81,8 @@ async def test_invite_accept_and_sign_in(
         "/api/v1/schools/unity/invites/accept", json={"token": token, "password": STAFF_PASSWORD}
     )
     assert again.status_code in (404, 409)
+    used = await client.post("/api/v1/schools/unity/invites/preview", json={"token": token})
+    assert used.json()["state"] == "used"
 
     signed_in = await client.post(
         "/api/v1/auth/sign-in",
@@ -154,3 +168,77 @@ async def test_list_users_filters_and_paginates(
         "/api/v1/users", params={"cursor": "!!!"}, headers=bearer(director)
     )
     assert bad_cursor.status_code == 422
+
+
+async def _accept(
+    client: httpx.AsyncClient, container: Container, mailbox: Mailbox, slug: str, email: str
+) -> dict[str, str]:
+    await container.outbox.run_once()
+    resp = await client.post(
+        f"/api/v1/schools/{slug}/invites/accept",
+        json={"token": mailbox.last_invite_token(email), "password": STAFF_PASSWORD},
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+async def test_lookup_lets_each_role_find_only_who_its_work_needs(
+    client: httpx.AsyncClient, container: Container, mailbox: Mailbox
+) -> None:
+    director = await register_and_verify(
+        client, container, mailbox, slug="cedar", email="head@cedar.ng"
+    )
+    for email, roles in [
+        ("ada@cedar.ng", ["student"]),
+        ("mum@cedar.ng", ["parent"]),
+        ("gate@cedar.ng", ["guard"]),
+        ("tutor@cedar.ng", ["subject_teacher"]),
+    ]:
+        assert (await invite(client, director, email=email, roles=roles)).status_code == 201
+    guard = await _accept(client, container, mailbox, "cedar", "gate@cedar.ng")
+    teacher = await _accept(client, container, mailbox, "cedar", "tutor@cedar.ng")
+
+    async def look(who: dict[str, str], **params: str) -> httpx.Response:
+        return await client.get("/api/v1/users/lookup", params=params, headers=bearer(who))
+
+    # The guard can't browse the directory, but can find a student by name at the gate.
+    assert (await client.get("/api/v1/users", headers=bearer(guard))).status_code == 403
+    found = await look(guard, kind="student", q="Chidi")
+    assert found.status_code == 200, found.text
+    items = found.json()["items"]
+    assert [i["roles"] for i in items] == [["student"]]
+    assert "email" not in items[0]
+    # ...and fellow staff, but not parents or the messaging list.
+    staff = await look(guard, kind="staff", q="Chidi")
+    assert {r for i in staff.json()["items"] for r in i["roles"]} <= {"guard", "subject_teacher"}
+    assert (await look(guard, kind="parent", q="Chidi")).status_code == 403
+    assert (await look(guard, kind="contact", q="Chidi")).status_code == 403
+
+    # A teacher writes to staff and parents, but only within their section: this parent's
+    # child isn't in the teacher's classes, so only staff come back.
+    contacts = await look(teacher, kind="contact", q="Chidi")
+    assert contacts.status_code == 200, contacts.text
+    assert all("parent" not in i["roles"] for i in contacts.json()["items"])
+
+    # The director finds anyone; `active` leaves out people who haven't accepted yet.
+    every = await look(director, kind="contact", q="Chidi")
+    assert any("parent" in i["roles"] for i in every.json()["items"])
+    active = await look(director, kind="contact", q="Chidi", active="true")
+    assert all(i["status"] == "active" for i in active.json()["items"])
+    assert all("parent" not in i["roles"] for i in active.json()["items"])
+
+    # A parent writing to the school finds staff who have joined, never other families.
+    parent = await _accept(client, container, mailbox, "cedar", "mum@cedar.ng")
+    school = await look(parent, kind="contact", q="Chidi")
+    assert school.status_code == 200, school.text
+    school_items = school.json()["items"]
+    assert school_items
+    assert all(i["status"] == "active" for i in school_items)
+    assert all(not {"parent", "student"} & set(i["roles"]) for i in school_items)
+    assert (await look(parent, kind="contact", q="Chidi", role="parent")).status_code == 422
+    assert (await look(parent, kind="student", q="Chidi")).status_code == 403
+    assert (await look(parent, kind="staff", q="Chidi")).status_code == 403
+
+    assert (await look(director, kind="student", q="C")).status_code == 422
+    assert (await look(director, kind="wizard", q="Chidi")).status_code == 422
+    assert (await look(director, kind="student", q="Chidi", role="guard")).status_code == 422

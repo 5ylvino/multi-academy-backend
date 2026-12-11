@@ -31,7 +31,8 @@ def _production(**overrides: Any) -> Settings:
         "console_database_url": SecretStr("postgresql+asyncpg://masms_console:y@db/masms"),
     }
     base.update(overrides)
-    return Settings(**base)
+    # Ignore the developer's own .env so these checks give the same result on every machine.
+    return Settings(_env_file=None, **base)  # type: ignore[call-arg]
 
 
 def test_safe_production_settings_load() -> None:
@@ -54,6 +55,12 @@ def test_safe_production_settings_load() -> None:
         ({"email_provider": "log"}, "EMAIL_PROVIDER"),
         ({"object_store": "local"}, "OBJECT_STORE must be s3"),
         ({"object_store_endpoint": None}, "OBJECT_STORE_ENDPOINT"),
+        (
+            {"platform_bank_transfer_details": "Bank name, account number, account name"},
+            "BANK_TRANSFER_DETAILS",
+        ),
+        ({"payments_allow_test_keys": True}, "ALLOW_TEST_KEYS"),
+        ({"public_api_url": "http://api.mas.ng"}, "https"),
     ],
 )
 def test_unsafe_production_settings_are_refused(override: dict[str, Any], message: str) -> None:

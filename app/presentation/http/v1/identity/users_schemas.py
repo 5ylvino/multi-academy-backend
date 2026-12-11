@@ -28,6 +28,17 @@ class AcceptInviteRequest(ApiModel):
     password: str = Field(min_length=10, max_length=128)
 
 
+class InvitePreviewRequest(ApiModel):
+    token: str = Field(min_length=16, max_length=256)
+
+
+class InvitePreviewResponse(ApiModel):
+    school_name: str
+    full_name: str
+    roles: list[str]
+    state: str = Field(description="pending, used (sign in instead) or expired (ask for a new one)")
+
+
 class SchoolUserResponse(ApiModel):
     id: UUID
     email: str | None
@@ -42,6 +53,17 @@ class SchoolUserResponse(ApiModel):
 class SchoolUserPage(ApiModel):
     items: list[SchoolUserResponse]
     page: PageMeta
+
+
+class SchoolUserLookupResponse(ApiModel):
+    id: UUID
+    full_name: str
+    roles: list[str]
+    status: str
+
+
+class SchoolUserLookupList(ApiModel):
+    items: list[SchoolUserLookupResponse]
 
 
 class UpdateUserRequest(ApiModel):

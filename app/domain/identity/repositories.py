@@ -69,8 +69,12 @@ class UserRepository(Protocol):
         cursor: str | None,
         limit: int,
         within: SectionFilter | None = None,
+        any_roles: frozenset[str] | None = None,
+        active_only: bool = False,
     ) -> Page[UserAccount]:
-        """``within`` limits the list to one part of the school (see ``SectionFilter``)."""
+        """``within`` limits the list to one part of the school (see ``SectionFilter``).
+        ``any_roles`` keeps people holding at least one of those roles; ``active_only`` leaves out
+        invited and deactivated accounts."""
         ...
 
 

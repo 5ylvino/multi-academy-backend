@@ -66,7 +66,11 @@ uv run python -m app.presentation.cli create-platform-user --email you@mas.ng --
 ```
 
 Every setting is listed with a comment in [.env.example](./.env.example). Values marked
-`[prod]` are required in production.
+`[prod]` are required in production, and the checklist at the top of that file lists them.
+Production and staging refuse to start while any of them is unsafe, including the example
+placeholder in `MASMS_PLATFORM_BANK_TRANSFER_DETAILS`.
+Outside services (Paystack, email, storage, Claude for the AI tutor, YouTube) and how to get
+each key have one guide per service in [docs/external-services/](docs/external-services/README.md).
 
 Or everything in containers: `docker compose up --build`.
 
@@ -126,6 +130,8 @@ on an error without a `code`, or if the director's session stops working.
 | GET/PUT | `/api/v1/platform/plans`, `/plans/{code}` | `plans:read` / `plans:write` |
 | POST | `/api/v1/users` | `users:create` (+ `roles:assign` for leadership roles) |
 | GET | `/api/v1/users?role=&q=&cursor=&limit=` | `users:read` |
+| GET | `/api/v1/users/lookup?kind=&q=&role=&active=&limit=` | name search for pickers: `student` needs `students:read`; `parent` needs `correspondence:manage` or `students:update`; `staff` needs a staff role; `contact` (staff and parents) needs a staff role and `correspondence:manage`, and a parent with `correspondence:manage` may look up active staff only; `users:read` allows every kind. No contact details, at most 20, limited to the caller's sections |
+| POST | `/api/v1/schools/{slug}/invites/preview` | public: invite token → school name, invitee's name and roles, `state` (`pending`, `used`, `expired`) |
 | POST | `/api/v1/schools/{slug}/invites/accept` | public: invite token + new password |
 | GET | `/api/v1/academics/sections`, `/sections/mine` | school users: the sections you can see, and your own |
 | PUT | `/api/v1/academics/sections` | `grade_levels:manage`: re-arrange which levels form each section |
@@ -156,14 +162,14 @@ on an error without a `code`, or if the director's session stops working.
 | GET/POST/PUT | `/api/v1/finance/fee-items`, `/{id}`, `/{id}/retire`, `/{id}/restore` | `fee_structures:read` / `:create` / `:update` / `:delete` |
 | GET/POST | `/api/v1/finance/scholarships`, `/{id}/revoke` | `scholarships:manage` |
 | POST | `/api/v1/finance/billing-runs` | `invoices:create` (safe to repeat: one live term invoice per student) |
-| GET/POST | `/api/v1/finance/invoices`, `/invoices/{id}` | `invoices:read` / `invoices:create`; students see their own |
+| GET/POST | `/api/v1/finance/invoices`, `/invoices/{id}` | `invoices:read` / `invoices:create`; students see their own. `?status=owing` lists issued and part-paid together |
 | POST | `/api/v1/finance/invoices/{id}/void` | `fees:manage` (reason required; paid money becomes credit) |
 | POST | `/api/v1/finance/payments` | `payments:process` + `fees:manage`, `Idempotency-Key` header required |
 | GET | `/api/v1/finance/payments`, `/payments/{id}` | `payments:view`; students see their own |
 | POST | `/api/v1/finance/payments/{id}/reverse` | `fees:manage` (bounced cheque, duplicate entry) |
 | POST | `/api/v1/finance/payments/{id}/refunds` | `refunds:process` (holds the credit) |
 | GET/POST | `/api/v1/finance/refunds`, `/{id}/approve`, `/{id}/reject` | `refunds:process`, and not the person who asked |
-| GET | `/api/v1/finance/students/{id}/statement` | `invoices:read`, or the student |
+| GET | `/api/v1/finance/students/{id}/statement` | `invoices:read`, or the student. `online_payments` is true when online payment is on and a gateway is connected. Also returns the school's `bank_accounts`, `payment_instructions` and `payment_proofs` (whether families may upload a transfer receipt), so families can pay by transfer |
 | GET | `/api/v1/finance/ledger/trial-balance` | `fees:manage` |
 | POST | `/api/v1/finance/payment-proofs` (multipart) | linked parent with `payments:process`, or `fees:manage` |
 | GET | `/api/v1/finance/payment-proofs`, `/{id}`, `/{id}/file` | `payments:view`; parents see their children's, uploaders their own |
@@ -194,7 +200,7 @@ on an error without a `code`, or if the director's session stops working.
 | GET/POST | `/api/v1/safeguarding/concerns`, `/{id}`, `/{id}/notes`, `/referrals`, `/lead`, `/status`, `/counts` | `safeguarding:manage` (safeguarding leads) |
 | GET/PUT | `/api/v1/clinic/students/{id}/record` | the student, their guardians, or `clinic:manage` (nurse); staff views are logged |
 | GET | `/api/v1/clinic/students/{id}/alert` | staff with `clinic:read`: allergies and the shared note only |
-| GET/POST/PATCH | `/api/v1/clinic/visits`, `/{id}`, `/{id}/close` | `clinic:manage`; guardians list their child's visits |
+| GET/POST/PATCH | `/api/v1/clinic/visits`, `/{id}`, `/{id}/close` | `clinic:manage`; guardians list their child's visits. POST answers 409 `already_in_clinic` (with `details.visit_id`) while the student has an open visit |
 | GET/POST/DELETE | `/api/v1/gate/students/{id}/collectors`, `/gate/collectors/{id}` | the student's guardians or `students:update` (office) |
 | GET/PUT | `/api/v1/assessment/schemes/{level}`, `/assessment/scales/{level}` | GET: `results:read`; PUT: `grading:manage` |
 | GET/PUT | `/api/v1/assessment/sheet`, `/sheet/marks`, `/sheet/exemptions` | the subject's teacher (`results:create`) or `results:approve`; the class teacher and `results:view_all` can read |

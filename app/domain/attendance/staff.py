@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from uuid import UUID
 
@@ -121,6 +121,13 @@ class AttendanceSettings(Entity):
 
     def applies_to(self, roles: frozenset[str]) -> bool:
         return bool(roles & self.check_in_roles)
+
+    def first_day(self, added_local: datetime) -> date:
+        """The first day attendance applies to someone added at ``added_local`` (school time):
+        that day, or the next one when they were added after its check-in window closed."""
+        if added_local.time() > self.window_closes:
+            return added_local.date() + timedelta(days=1)
+        return added_local.date()
 
     def day_status(
         self, *, day: date, local_now: datetime, checked_in: CheckInStatus | None

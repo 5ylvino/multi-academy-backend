@@ -203,6 +203,26 @@ async def test_register_lifecycle(
     )
     assert peer.status_code == 403
 
+    # A parent sees their own child's summary, and no other child's.
+    parent = await _member(
+        client, container, mailbox, sc["director"], slug="reg", email="p@reg.ng", role="parent"
+    )
+    linked = await client.post(
+        f"/api/v1/users/{sc['s1']['user_id']}/guardians",
+        headers=bearer(sc["director"]),
+        json={"parent_id": parent["user_id"], "relationship": "mother"},
+    )
+    assert linked.status_code == 201, linked.text
+    child = await client.get(
+        f"{ATT}/students/{sc['s1']['user_id']}/summary", headers=bearer(parent)
+    )
+    assert child.status_code == 200, child.text
+    assert child.json()["attendance_rate"] == 1.0
+    other = await client.get(
+        f"{ATT}/students/{sc['s2']['user_id']}/summary", headers=bearer(parent)
+    )
+    assert other.status_code == 403
+
 
 async def test_register_rules(
     client: httpx.AsyncClient, container: Container, mailbox: Mailbox
@@ -335,6 +355,14 @@ async def test_staff_check_in(
     mine = (await client.get(f"{ATT}/staff/me", headers=teacher)).json()
     assert mine[0]["day"] == str(_today())
     assert mine[0]["status"] == "present"
+    # The teacher joined today: earlier days aren't absences, and earlier registers don't
+    # list them.
+    assert [d["day"] for d in mine] == [str(_today())]
+    earlier = _today() - timedelta(days=7)
+    past = (
+        await client.get(f"{ATT}/staff/register", params={"date": str(earlier)}, headers=admin)
+    ).json()
+    assert sc["teacher"]["user_id"] not in {r["staff_id"] for r in past}
 
 
 async def test_schools_cannot_see_each_others_registers(
