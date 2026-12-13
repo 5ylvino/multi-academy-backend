@@ -13,7 +13,8 @@ from app.domain.academics.repositories import AcademicsRepository, SectionReposi
 from app.domain.assessment.repositories import AssessmentRepository
 from app.domain.attendance.repositories import AttendanceRepository
 from app.domain.cbt.repositories import CbtRepository
-from app.domain.communication.repositories import CommunicationRepository
+from app.domain.communication.push import PushContent
+from app.domain.communication.repositories import CommunicationRepository, PushRepository
 from app.domain.consent.repositories import ConsentRepository
 from app.domain.documents.repositories import DocumentRepository
 from app.domain.enquiries.repositories import EnquiryRepository
@@ -430,6 +431,9 @@ class UnitOfWork(Protocol):
     def assessment(self) -> AssessmentRepository: ...
 
     @property
+    def push(self) -> PushRepository: ...
+
+    @property
     def audit_log(self) -> AuditLogRepository: ...
 
     async def __aenter__(self) -> Self: ...
@@ -539,3 +543,34 @@ class VideoSearch(Protocol):
     """Finds candidate videos. Returns an empty list when search isn't set up or fails."""
 
     async def search(self, query: str, *, limit: int) -> list[Candidate]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class PushMessage:
+    to: str  # the device's push token
+    content: PushContent
+    badge: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PushResult:
+    """Per message, in order: the receipt id to check later, or why it was refused.
+    ``device_gone`` means the token no longer reaches a phone and should be dropped."""
+
+    ticket_id: str | None
+    device_gone: bool = False
+    error: str | None = None
+
+
+class PushSender(Protocol):
+    """Sends to phones. Raises ``ProviderUnavailable`` when the push service can't be reached
+    (the outbox then retries); a refused message is reported in its ``PushResult``."""
+
+    @property
+    def enabled(self) -> bool: ...
+
+    async def send(self, messages: list[PushMessage]) -> list[PushResult]: ...
+
+    async def receipts(self, ticket_ids: list[str]) -> dict[str, PushResult]:
+        """Delivery results Expo has for these tickets; ids without a receipt yet are absent."""
+        ...

@@ -230,6 +230,11 @@ class Settings(BaseSettings):
     youtube_api_key: SecretStr | None = None
     #: Where the videos are watched, for relevance (ISO 3166-1 alpha-2).
     video_region: str = "NG"
+    # Push notifications to the mobile app. "expo" sends through Expo's push service; the app's
+    # EAS project holds the Apple and Google credentials. The access token is needed only when
+    # "enhanced push security" is on in that project.
+    push_provider: str = "none"  # "none" | "expo"
+    expo_access_token: SecretStr | None = None
 
     metrics_enabled: bool = True
     docs_enabled: bool = True
@@ -295,6 +300,10 @@ class Settings(BaseSettings):
             )
         if self.video_search_provider == "youtube" and self.youtube_api_key is None:
             raise ValueError("MASMS_YOUTUBE_API_KEY is required for YouTube search")
+        if self.push_provider not in {"none", "expo"}:
+            raise ValueError(
+                f"MASMS_PUSH_PROVIDER must be one of: none, expo (got {self.push_provider!r})"
+            )
         return self
 
     @model_validator(mode="after")
