@@ -150,4 +150,31 @@ async def test_row_level_security_isolates_schools(
 async def test_health_ready(client: httpx.AsyncClient) -> None:
     resp = await client.get("/health/ready")
     assert resp.status_code == 200
-    assert resp.json()["checks"] == {"postgres": "ok", "redis": "ok"}
+    assert resp.json()["checks"] == {"postgres": "ok", "schema": "ok", "redis": "ok"}
+
+
+async def test_health_ready_reports_unapplied_migrations(
+    client: httpx.AsyncClient, owner_dsn: str, app_dsn: str
+) -> None:
+    """A database behind the code is named in readiness, not left to surface as a 500."""
+    conn = await asyncpg.connect(owner_dsn)
+    real = await conn.fetchval("SELECT version_num FROM alembic_version")
+    try:
+        await conn.execute("UPDATE alembic_version SET version_num = '0044'")
+        resp = await client.get("/health/ready")
+        assert resp.status_code == 503
+        schema = resp.json()["checks"]["schema"]
+        assert schema.startswith("behind: database at 0044, code expects ")
+        assert "alembic upgrade head" in schema
+    finally:
+        await conn.execute("UPDATE alembic_version SET version_num = $1", real)
+        await conn.close()
+
+    # The API's own role still can't read the migration table itself, only the revision.
+    app = await asyncpg.connect(app_dsn)
+    try:
+        assert await app.fetchval("SELECT schema_revision()") == real
+        with pytest.raises(asyncpg.exceptions.InsufficientPrivilegeError):
+            await app.fetchval("SELECT version_num FROM alembic_version")
+    finally:
+        await app.close()

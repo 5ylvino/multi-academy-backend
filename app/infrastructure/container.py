@@ -22,6 +22,7 @@ from app.infrastructure.clock import SystemClock
 from app.infrastructure.config.settings import Environment, Settings
 from app.infrastructure.documents.pdf import ReportLabRenderer
 from app.infrastructure.messaging.outbox_relay import Handler, OutboxRelay
+from app.infrastructure.persistence.schema_version import applied_revision, schema_status
 from app.infrastructure.persistence.sqlalchemy.engine import create_engine, create_session_factory
 from app.infrastructure.persistence.sqlalchemy.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from app.infrastructure.providers.ai.anthropic_tutor import (
@@ -320,6 +321,7 @@ class Container:
             async with self._engines[0].connect() as conn:
                 await conn.execute(text("SELECT 1"))
             status["postgres"] = "ok"
+            status["schema"] = await self.schema_status()
         except Exception as exc:
             status["postgres"] = f"error: {type(exc).__name__}"
         try:
@@ -328,6 +330,11 @@ class Container:
         except Exception as exc:
             status["redis"] = f"error: {type(exc).__name__}"
         return status
+
+    async def schema_status(self) -> str:
+        """``ok`` when the database has every migration this code expects (see schema_version)."""
+        async with self._engines[0].connect() as conn:
+            return schema_status(await applied_revision(conn))
 
     async def aclose(self) -> None:
         for engine in self._engines:
