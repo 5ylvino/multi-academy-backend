@@ -155,4 +155,5 @@ modules = [
   "app.domain.enquiries",
   "app.domain.planning",
   "app.domain.portal",
+  "app.domain.app_updates",
 ]

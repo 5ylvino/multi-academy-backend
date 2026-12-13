@@ -8,6 +8,7 @@ from enum import StrEnum
 from functools import lru_cache
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
@@ -53,6 +54,31 @@ _JWT_KEY_HELP = (
     "`uv run python -m app.presentation.cli generate-jwt-key` and paste its output. "
     "Outside production you can leave MASMS_JWT_PRIVATE_KEY_PEM unset."
 )
+
+
+def normalize_certificate_pem(value: str) -> str | None:
+    """The app update certificate, as PEM. Accepts literal ``\\n`` and base64 of the PEM."""
+    text = value.strip().strip("'\"").strip()
+    if not text:
+        return None
+    text = text.replace("\\r\\n", "\n").replace("\\n", "\n")
+    if "-----BEGIN" not in text:
+        try:
+            text = base64.b64decode("".join(text.split()), validate=True).decode()
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            raise ValueError(
+                "MASMS_APP_UPDATES_CERTIFICATE_PEM is neither a PEM certificate nor base64 of one"
+            ) from None
+    if not text.endswith("\n"):
+        text += "\n"
+    try:
+        x509.load_pem_x509_certificate(text.encode())
+    except ValueError:
+        raise ValueError(
+            "MASMS_APP_UPDATES_CERTIFICATE_PEM could not be read as a PEM certificate. Use the "
+            "mobile app's certs/certificate.pem."
+        ) from None
+    return text
 
 
 def normalize_private_key_pem(value: str) -> str | None:
@@ -235,6 +261,11 @@ class Settings(BaseSettings):
     # "enhanced push security" is on in that project.
     push_provider: str = "none"  # "none" | "expo"
     expo_access_token: SecretStr | None = None
+    # Over-the-air app updates (Expo Updates protocol), published by the mobile repo's CI.
+    # The certificate is the app's public code signing certificate (PEM, or base64 of it); the
+    # token is what CI sends to publish. Publishing stays off until both are set.
+    app_updates_certificate_pem: str | None = None
+    app_updates_publish_token: SecretStr | None = None
 
     metrics_enabled: bool = True
     docs_enabled: bool = True
@@ -259,6 +290,24 @@ class Settings(BaseSettings):
             return v
         pem = normalize_private_key_pem(raw)
         return None if pem is None else SecretStr(pem)
+
+    @field_validator("app_updates_certificate_pem", mode="before")
+    @classmethod
+    def _update_cert(cls, v: object) -> object:
+        return normalize_certificate_pem(v) if isinstance(v, str) else v
+
+    @field_validator("app_updates_publish_token", mode="before")
+    @classmethod
+    def _update_token(cls, v: object) -> object:
+        raw = v.get_secret_value() if isinstance(v, SecretStr) else v
+        if not isinstance(raw, str):
+            return v
+        raw = raw.strip()
+        if not raw:
+            return None
+        if len(raw) < 32:
+            raise ValueError("MASMS_APP_UPDATES_PUBLISH_TOKEN must be 32+ random characters")
+        return SecretStr(raw)
 
     @field_validator("log_level")
     @classmethod

@@ -16,6 +16,9 @@ thumbnails, Google verification, Vercel) in the client repository's `docs/extern
 | Expo push service | Push notifications to the mobile app | Platform owner | API settings + EAS project | Optional | [expo-push.md](./expo-push.md) |
 | Google Search Console, Bing Webmaster Tools | Search engine verification | Platform owner | Owner console, Vercel | Optional | [search-verification.md](./search-verification.md) |
 
+Mobile app updates are served by this API itself, not an outside service: see
+[../app-updates.md](../app-updates.md).
+
 Nothing else calls an outside API. SMS, WhatsApp and push notifications are not built. When one is
 added, give it its own guide here and a row in this table.
 

@@ -353,6 +353,10 @@ ACTIONS: MappingProxyType[str, ActionInfo] = MappingProxyType(
         "seo.page_created": ActionInfo("Added search settings for a school app page", _PL),
         "seo.page_updated": ActionInfo("Changed a school app page's search settings", _PL),
         "seo.page_deleted": ActionInfo("Removed a school app page's search settings", _PL),
+        "app_updates.update_published": ActionInfo("Published a mobile app update", _PL),
+        "app_updates.rollback_published": ActionInfo(
+            "Rolled the mobile app back to its installed version", _PL
+        ),
         # The trail itself
         "audit.exported": ActionInfo("Downloaded the activity log", _AU),
     }
