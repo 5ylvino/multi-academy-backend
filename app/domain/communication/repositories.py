@@ -10,6 +10,7 @@ from uuid import UUID
 from app.domain.communication.announcements import Announcement, Audience
 from app.domain.communication.conversations import Conversation, Message
 from app.domain.communication.inbox import Notification
+from app.domain.communication.push import PushDevice
 from app.domain.shared.value_objects import Page
 
 
@@ -87,6 +88,10 @@ class CommunicationRepository(Protocol):
         ones `author_id` wrote."""
         ...
 
+    async def audience_user_ids(self, audience: Audience, *, session_id: UUID | None) -> list[UUID]:
+        """Active people in the audience, with or without an email address (for push)."""
+        ...
+
     async def audience_contacts(
         self, audience: Audience, *, session_id: UUID | None
     ) -> list[Contact]:
@@ -131,6 +136,17 @@ class CommunicationRepository(Protocol):
 
     async def unread_notifications(self, user_id: UUID) -> int: ...
 
+    async def notifications_by_id(self, ids: list[UUID]) -> list[Notification]: ...
+
+    async def unread_counts(self, user_ids: list[UUID]) -> dict[UUID, int]:
+        """Unread inbox notices per person (absent means none), for the app icon's badge."""
+        ...
+
+    def take_notified(self) -> list[tuple[UUID, UUID]]:
+        """``(tenant_id, id)`` of the notices ``notify`` stored in this transaction, once; the
+        unit of work publishes them so the worker can push them."""
+        ...
+
     async def mark_notifications_read(
         self, user_id: UUID, *, ids: list[UUID] | None, now: datetime
     ) -> int:
@@ -141,4 +157,64 @@ class CommunicationRepository(Protocol):
         self, conversation_id: UUID, user_id: UUID, *, now: datetime
     ) -> None:
         """Reading a conversation marks its notice read too."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PushTarget:
+    device_id: UUID
+    user_id: UUID
+    token: str
+
+
+@dataclass(frozen=True, slots=True)
+class PushTicket:
+    """Expo's receipt id for one accepted message, checked later for delivery errors."""
+
+    id: str
+    tenant_id: UUID
+    device_id: UUID
+
+
+class PushRepository(Protocol):
+    """Phones registered for push. Device rows are school data; the sweeps run platform-wide."""
+
+    async def save_device(self, device: PushDevice) -> UUID:
+        """Insert, or update the row that already has this token (a phone has one token, and the
+        last person to sign in on it owns it). Returns the stored row's id."""
+        ...
+
+    async def remove_device(self, device_id: UUID, *, user_id: UUID) -> bool: ...
+
+    async def targets(self, user_ids: list[UUID], *, now: datetime) -> list[PushTarget]:
+        """Devices of these people whose sign-in is still live and whose account is active."""
+        ...
+
+    async def forget_tokens(self, tokens: list[str]) -> int:
+        """Drop devices Expo says no longer exist (app removed, token rotated)."""
+        ...
+
+    async def add_tickets(self, tickets: list[PushTicket], *, now: datetime) -> None: ...
+
+    async def tickets_to_check(self, *, sent_before: datetime, limit: int) -> list[PushTicket]:
+        """Platform-wide: tickets old enough for Expo to have a receipt."""
+        ...
+
+    async def remove_tickets(self, ids: list[str]) -> None: ...
+
+    async def remove_devices(self, device_ids: list[UUID]) -> int:
+        """Platform-wide."""
+        ...
+
+    async def purge(self, *, tickets_before: datetime, devices_unseen_since: datetime) -> int:
+        """Platform-wide: drop unchecked tickets past Expo's receipt window and phones not seen
+        for months. Returns rows removed."""
+        ...
+
+    async def claim_due_announcements(
+        self, *, now: datetime, oldest: datetime, limit: int
+    ) -> list[tuple[UUID, UUID]]:
+        """Platform-wide: mark live announcements not yet pushed as pushed and return their
+        ``(tenant_id, id)``, skipping rows another worker holds. Announcements published before
+        ``oldest`` (the worker was down) are marked without being returned."""
         ...

@@ -13,6 +13,7 @@ thumbnails, Google verification, Vercel) in the client repository's `docs/extern
 | S3-compatible storage | Uploaded receipts, photos, documents | Platform owner | API settings | Yes, in production | [object-storage.md](./object-storage.md) |
 | Anthropic (Claude) | AI tutor | Platform owner | API settings | Optional | [anthropic-ai-tutor.md](./anthropic-ai-tutor.md) |
 | YouTube Data API v3 | Video picks in the AI tutor | Platform owner | API settings | Optional | [youtube-video-picks.md](./youtube-video-picks.md) |
+| Expo push service | Push notifications to the mobile app | Platform owner | API settings + EAS project | Optional | [expo-push.md](./expo-push.md) |
 | Google Search Console, Bing Webmaster Tools | Search engine verification | Platform owner | Owner console, Vercel | Optional | [search-verification.md](./search-verification.md) |
 
 Nothing else calls an outside API. SMS, WhatsApp and push notifications are not built. When one is

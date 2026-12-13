@@ -32,6 +32,7 @@ from app.infrastructure.providers.ai.anthropic_tutor import (
 from app.infrastructure.providers.email.senders import LogEmailSender, SmtpEmailSender
 from app.infrastructure.providers.payments.paystack import PaystackGateway
 from app.infrastructure.providers.payments.registry import GatewayRegistry
+from app.infrastructure.providers.push.expo import ExpoPushSender, NoPushSender
 from app.infrastructure.providers.video.youtube import NoVideoSearch, YouTubeSearch
 from app.infrastructure.security.passwords import Argon2PasswordHasher
 from app.infrastructure.security.secret_box import AesGcmSecretBox, decode_key
@@ -58,6 +59,12 @@ from app.use_cases.cbt.taking import CbtTaking
 from app.use_cases.communication.alerts import SendUrgentAnnouncement
 from app.use_cases.communication.announcements import Announcements
 from app.use_cases.communication.conversations import Conversations
+from app.use_cases.communication.push import (
+    PushDevices,
+    PushMaintenance,
+    SendAnnouncementPush,
+    SendNotificationPushes,
+)
 from app.use_cases.consent.slips import ConsentSlips
 from app.use_cases.documents.letterhead import Letterheads
 from app.use_cases.documents.rendering import RenderDocument
@@ -158,6 +165,7 @@ from app.use_cases.shared.ports import (
     EmailSender,
     GatewayCredentials,
     ObjectStore,
+    PushSender,
     TutorModel,
     VideoSearch,
 )
@@ -284,6 +292,8 @@ class UseCases:
     online_payments: OnlinePayments
     platform_billing: PlatformBilling
     spending: Spending
+    push_devices: PushDevices
+    push_maintenance: PushMaintenance
     inventory: Inventory
     payroll: Payroll
     announcements: Announcements
@@ -384,6 +394,13 @@ def _video_search(settings: Settings) -> VideoSearch:
     return NoVideoSearch()
 
 
+def _push_sender(settings: Settings) -> PushSender:
+    if settings.push_provider == "expo":
+        token = settings.expo_access_token
+        return ExpoPushSender(access_token=token.get_secret_value() if token else None)
+    return NoPushSender()
+
+
 def _object_store(settings: Settings) -> ObjectStore:
     if settings.object_store == "s3":
         if not (
@@ -429,6 +446,7 @@ def build_container(
     payment_gateways: GatewayRegistry | None = None,
     tutor_model: TutorModel | None = None,
     video_search: VideoSearch | None = None,
+    push_sender: PushSender | None = None,
 ) -> Container:
     primary = create_engine(
         settings.database_url.get_secret_value(), settings, application_name=f"masms-{role}"
@@ -508,6 +526,7 @@ def build_container(
     school_time = TenantSchoolTime(runtime=runtime, clock=clock)
     model = tutor_model or _tutor_model(settings)
     search = video_search or _video_search(settings)
+    push = push_sender or _push_sender(settings)
     guides = VideoGuides(uow_factory=uow, clock=clock, model=model, search=search)
     gateways = payment_gateways or GatewayRegistry(
         [PaystackGateway(base_url=settings.paystack_base_url)]
@@ -810,6 +829,8 @@ def build_container(
         spending=Spending(
             uow_factory=uow, clock=clock, school_time=school_time, store=object_store
         ),
+        push_devices=PushDevices(uow_factory=uow, clock=clock),
+        push_maintenance=PushMaintenance(sender=push, uow_factory=uow, clock=clock),
     )
 
     email = _email_sender(settings)
@@ -862,6 +883,12 @@ def build_container(
     handlers["assessment.results_released"] = [
         SendReportCardEmails(email=email, uow_factory=uow, school_app_url=settings.school_app_url)
     ]
+    handlers["communication.notified"] = [
+        SendNotificationPushes(sender=push, uow_factory=uow, clock=clock)
+    ]
+    handlers["communication.announcement_live"] = [
+        SendAnnouncementPush(sender=push, uow_factory=uow, clock=clock)
+    ]
     handlers["documents.requested"] = [
         RenderDocument(
             uow_factory=uow, clock=clock, store=object_store, renderer=ReportLabRenderer()
@@ -878,5 +905,5 @@ def build_container(
         _engines=engines,
         _redis=redis,
         _gateways=gateways,
-        _closers=[model, search],
+        _closers=[model, search, push],
     )

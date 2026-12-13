@@ -4,7 +4,7 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 13 Dec 2026. Readiness and startup now say when the database is behind the code (migration `0045`, branch `fix/schema-behind-check`): the console's Search and social page failed with a 500 on a local database still at `0043`, because a website row from before `0044` couldn't be read. Earlier, 10 Dec 2026: Role-testing fixes (branch `fix/role-testing-bugs`): `GET /api/v1/users/lookup` lets each role search only the people its work needs (gate, clinic, safeguarding, messages, fees), safeguarding cases follow section limits, and Store items with no reorder level are never "low". Earlier, 1 Dec 2026: PR #1 is merged to `main` after a production review; the frontend
+Last updated: 13 Dec 2026. Push notifications for the new mobile app (migration `0046`, branch `feat/push-notifications`): phones register with `PUT /api/v1/me/push-devices`, and the worker sends inbox notices and live announcements through Expo, only while the sign-in that registered the phone is live. Earlier the same day: readiness and startup now say when the database is behind the code (migration `0045`, branch `fix/schema-behind-check`): the console's Search and social page failed with a 500 on a local database still at `0043`, because a website row from before `0044` couldn't be read. Earlier, 10 Dec 2026: Role-testing fixes (branch `fix/role-testing-bugs`): `GET /api/v1/users/lookup` lets each role search only the people its work needs (gate, clinic, safeguarding, messages, fees), safeguarding cases follow section limits, and Store items with no reorder level are never "low". Earlier, 1 Dec 2026: PR #1 is merged to `main` after a production review; the frontend
 (web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added. SEO for the school app's sign-in and register pages is managed in the owner console; each page is served by `GET /api/v1/school-app/pages/{slug}` as `{ data, seo }` (migrations `0043` and `0044`; the website's SEO was dropped). `.env.example` now lists every
 setting with a comment and works as is for a local run; migrations read `MASMS_MIGRATION_DATABASE_URL`
 from `.env` too. **The repo is now platform-api only, at the root** (moved out of `platform-api/` with
@@ -37,7 +37,9 @@ the `legacy-final` branch keeps them for reference. Order of work:
 3. School frontend (`school/`). Not started.
 
 Targets: US professional standard, built to scale to 50M users, strong security and UX, production
-ready. **Web only. The mobile app is out of scope**: remove or ignore anything mobile.
+ready. **Mobile app (from 13 Dec 2026):** a phone-first Expo app for parents, students and
+teachers lives in its own repository (`multi-academy-mobile-app`) and uses this API with bearer
+tokens. This API sends its push notifications (see section 5). Heavy admin stays on the web.
 
 The old services stay in the repo and keep running until each frontend has switched to
 `/api/v1`. Do not build new features in them.
@@ -210,14 +212,32 @@ merge commit, so the commit ids below are still on `main`. platform-api is not d
 43. `0043` `seo_site_settings` (one row) and `seo_pages` (platform-level; anyone reads, platform scope writes), seeded with the landing page's metadata and the school app's register and sign-in pages; pages are unique per (`app`, `path`)
 44. `0044` SEO for the school app only: drops the website's rows, `seo_pages.faq` and `seo_site_settings.robots_rules`, and limits `seo_pages.app` to `school_app`
 45. `0045` `schema_revision()`: a security-definer function that returns the applied migration, so `/health/ready` reports `schema: behind: …` (503) and startup logs `schema_behind` when migrations haven't been run
+46. `0046` push notifications: `communication_push_devices` (Expo token per school, tied to the
+    sign-in that registered it) and `communication_push_tickets` (receipts to check), both RLS;
+    `communication_announcements.pushed_at` (existing rows set, so nothing old is sent)
 
-**Quality at last run (10 Dec 2026):** 962 tests pass, coverage 92%, ruff, mypy --strict and the 5
-import-linter contracts clean; migrations up, down to base and up again, `alembic check` clean.
+**Quality at last run (13 Dec 2026, `feat/push-notifications`):** 1025 tests pass, coverage 90%,
+ruff, mypy --strict and the 5 import-linter contracts clean; migrations up, down to base and up
+again, `alembic check` clean.
 
 **Not verified:** the Docker image was not rebuilt after the `app/` move (no Docker in the cloud
 session). Build it once locally: `docker compose up --build`.
 
 ## 5. In progress and next
+
+**Push notifications for the mobile app (13 Dec 2026, branch `feat/push-notifications`):**
+`PUT /api/v1/me/push-devices` registers a phone's Expo token for the signed-in person and the
+sign-in (session family) that made the call; `DELETE /me/push-devices/{id}` removes it. Every
+`notify()` is recorded by the communication repository and the unit of work publishes one
+`communication.notified` event per school at commit (ids only, never the wording); the handler
+reads the notices, skips read ones and ones over a day old, applies the lock-screen rules
+(`app/domain/communication/push.py`) and sends with the unread count as badge. The worker claims
+live announcements every minute (`pushed_at`, `FOR UPDATE SKIP LOCKED`, more than a day late
+ones are marked without sending) and publishes `communication.announcement_live`. Receipts every
+15 minutes drop phones Expo reports gone; phones unseen for 120 days are purged. Provider:
+`MASMS_PUSH_PROVIDER=expo` (default `none`), optional `MASMS_EXPO_ACCESS_TOKEN`; guide in
+`docs/external-services/expo-push.md`. Next: set up the EAS project and APNs/FCM credentials
+(owner), then turn it on in production.
 
 **Environment settings (10 Dec 2026):** every `Settings` field (69) is in `.env.example` with a
 comment; the top of the file now has the production checklist, and `[prod]` marks every value the
@@ -381,6 +401,8 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 
 | Decision | Why |
 | --- | --- |
+| Push goes through Expo's push service, and a phone's registration is tied to the sign-in that made it | The API holds no Apple or Google keys (they stay in the EAS project). Tying it to the session family means signing out, a password change or a school signing someone out stops pushes at once, even if the app never unregistered |
+| Push events carry notice ids, not text; health, safeguarding, message and payslip content never reaches a lock screen | The outbox never stores personal wording, and a phone left on a desk doesn't disclose a child's clinic visit or a private message |
 | Report cards are frozen JSON snapshots taken at release, versioned, never deleted | What a family was shown stays exactly as shown, even if scales, names or marks change later. A correction is a withdrawal with a reason and a new version, so the history is auditable |
 | One FastAPI codebase, one image, several process roles | One deploy and one codebase, while each role still scales on its own |
 | Four clean-architecture layers in `app/` (not `src/<pkg>`) | Owner's chosen layout. Business rules stay testable without a database or framework |

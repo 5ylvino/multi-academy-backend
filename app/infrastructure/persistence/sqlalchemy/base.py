@@ -113,6 +113,8 @@ TENANT_SCOPED_TABLES: tuple[str, ...] = (
     "communication_participants",
     "communication_messages",
     "communication_notifications",
+    "communication_push_devices",
+    "communication_push_tickets",
     "safeguarding_concerns",
     "safeguarding_entries",
     "clinic_health_records",

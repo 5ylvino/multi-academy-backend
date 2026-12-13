@@ -46,6 +46,8 @@ class AnnouncementRow(Base):
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     withdrawn_by: Mapped[UUID | None] = mapped_column(PgUUID(as_uuid=True))
     withdraw_reason: Mapped[str | None] = mapped_column(String(300))
+    #: When the worker queued the push to phones (once, when the announcement went live).
+    pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "author_id"], _USER_FK, ondelete="RESTRICT"),
@@ -54,6 +56,11 @@ class AnnouncementRow(Base):
         CheckConstraint("char_length(body) BETWEEN 1 AND 10000", name="body_length"),
         CheckConstraint("expires_at IS NULL OR expires_at > publish_at", name="ends_after_start"),
         Index("ix_communication_announcements_feed", "tenant_id", "publish_at", "id"),
+        Index(
+            "ix_communication_announcements_unpushed",
+            "publish_at",
+            postgresql_where=text("pushed_at IS NULL AND withdrawn_at IS NULL"),
+        ),
     )
 
 
@@ -189,4 +196,45 @@ class NotificationRow(Base):
             unique=True,
             postgresql_where=text("kind = 'message' AND read_at IS NULL"),
         ),
+    )
+
+
+class PushDeviceRow(Base):
+    __tablename__ = "communication_push_devices"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    session_family: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    token: Mapped[str] = mapped_column(String(255))
+    platform: Mapped[str] = mapped_column(String(8))
+    app_version: Mapped[str | None] = mapped_column(String(32))
+    locale: Mapped[str | None] = mapped_column(String(35))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "user_id"], _USER_FK, ondelete="CASCADE"),
+        CheckConstraint("platform IN ('ios', 'android')", name="platform_known"),
+        Index("uq_communication_push_devices_token", "tenant_id", "token", unique=True),
+        Index("ix_communication_push_devices_user", "tenant_id", "user_id"),
+        Index("ix_communication_push_devices_seen", "last_seen_at"),
+    )
+
+
+class PushTicketRow(Base):
+    __tablename__ = "communication_push_tickets"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    device_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "device_id"],
+            ["communication_push_devices.tenant_id", "communication_push_devices.id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_communication_push_tickets_created", "created_at"),
     )

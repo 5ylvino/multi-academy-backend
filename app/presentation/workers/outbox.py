@@ -4,7 +4,8 @@ Also reconciles pending online payments and sweeps tutoring bookings (expiring u
 requests, reminding a day ahead) every five minutes. Hourly it deletes expired PDF files and
 records past each school's retention, and charges late fees where a school has turned them on.
 It submits timed-out exam attempts every minute and runs platform billing every fifteen minutes
-(every step of it is safe to run on several replicas at once).
+(every step of it is safe to run on several replicas at once). Every minute it queues push
+notifications for announcements that went live, and every fifteen minutes it checks push receipts.
 
 Run as many replicas as needed; each claims different rows. Stops cleanly on SIGTERM.
 """
@@ -30,8 +31,11 @@ PURGE_EVERY_SECONDS = 3600
 RECONCILE_EVERY_SECONDS = 300
 #: Platform billing: issue invoices, send reminders, suspend for non-payment, confirm payments.
 BILLING_EVERY_SECONDS = 900
-#: Submit exam attempts whose time ran out while the student was away.
+#: Submit exam attempts whose time ran out while the student was away. Announcements that went
+#: live are queued for push on the same beat.
 CBT_SWEEP_EVERY_SECONDS = 60
+#: Check Expo's delivery receipts and drop phones the app is gone from.
+PUSH_RECEIPTS_EVERY_SECONDS = 900
 
 
 async def run() -> None:
@@ -49,6 +53,7 @@ async def run() -> None:
     last_reconcile = loop.time()
     last_billing = loop.time() - BILLING_EVERY_SECONDS  # first run soon after start
     last_cbt = loop.time()
+    last_receipts = loop.time()
     try:
         while not stop.is_set():
             try:
@@ -115,6 +120,20 @@ async def run() -> None:
                         _log.info("cbt.attempts_finished", attempts=finished)
                 except Exception:
                     _log.exception("cbt.sweep_failed")
+                try:
+                    queued = await container.use_cases.push_maintenance.queue_due_announcements()
+                    if queued:
+                        _log.info("push.announcements_queued", announcements=queued)
+                except Exception:
+                    _log.exception("push.announcements_failed")
+            if loop.time() - last_receipts > PUSH_RECEIPTS_EVERY_SECONDS:
+                last_receipts = loop.time()
+                try:
+                    receipts = await container.use_cases.push_maintenance.check_receipts()
+                    if receipts.checked or receipts.purged:
+                        _log.info("push.receipts_checked", **asdict(receipts))
+                except Exception:
+                    _log.exception("push.receipts_failed")
             if handled == 0:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=IDLE_SLEEP_SECONDS)

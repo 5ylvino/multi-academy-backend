@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.domain.communication.push import PeopleNotified
 from app.domain.shared.entity import AggregateRoot
 from app.domain.shared.events import DomainEvent
 from app.domain.shared.ids import new_id
@@ -58,6 +59,7 @@ from app.infrastructure.persistence.repositories.platform import (
 )
 from app.infrastructure.persistence.repositories.portal import SqlPortalRepository
 from app.infrastructure.persistence.repositories.privacy import SqlPrivacyRepository
+from app.infrastructure.persistence.repositories.push import SqlPushRepository
 from app.infrastructure.persistence.repositories.safeguarding import SqlSafeguardingRepository
 from app.infrastructure.persistence.repositories.scope_state import ScopeState
 from app.infrastructure.persistence.repositories.sections import SqlSectionRepository
@@ -130,6 +132,7 @@ class SqlAlchemyUnitOfWork:
         self.inventory = SqlInventoryRepository(s, self._scope)
         self.payroll = SqlPayrollRepository(s, self._scope)
         self.communication = SqlCommunicationRepository(s, self._scope)
+        self.push = SqlPushRepository(s, self._scope)
         self.safeguarding = SqlSafeguardingRepository(s, self._scope)
         self.clinic = SqlClinicRepository(s, self._scope)
         self.gate = SqlGateRepository(s, self._scope)
@@ -188,6 +191,7 @@ class SqlAlchemyUnitOfWork:
         events = list(self._events)
         for aggregate in self._tracked:
             events.extend(aggregate.pull_events())
+        events.extend(_pushes(self.communication.take_notified()))
         now = datetime.now(UTC)
         for event in events:
             session.add(
@@ -230,9 +234,22 @@ class SqlAlchemyUnitOfWork:
             await self._session.rollback()
         for aggregate in self._tracked:
             aggregate.pull_events()
+        if self._session is not None:
+            self.communication.take_notified()
 
     async def _set(self, name: str, value: str) -> None:
         await self.session.execute(select(func.set_config(name, value, True)))
+
+
+def _pushes(notified: list[tuple[UUID, UUID]]) -> list[DomainEvent]:
+    """One push event per school for the inbox notices stored in this transaction."""
+    by_tenant: dict[UUID, list[str]] = {}
+    for tenant_id, notification_id in notified:
+        by_tenant.setdefault(tenant_id, []).append(str(notification_id))
+    return [
+        PeopleNotified(tenant_id=tenant_id, notification_ids=tuple(ids))
+        for tenant_id, ids in by_tenant.items()
+    ]
 
 
 def _json_safe(value: object) -> object:

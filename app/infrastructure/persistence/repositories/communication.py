@@ -124,6 +124,7 @@ class SqlCommunicationRepository:
     def __init__(self, session: AsyncSession, scope: ScopeState) -> None:
         self._s = session
         self._scope = scope
+        self._notified: list[tuple[UUID, UUID]] = []
 
     @property
     def _tid(self) -> UUID:
@@ -291,16 +292,13 @@ class SqlCommunicationRepository:
             next_cursor=_encode(rows[-1][0].id) if more and rows else None,
         )
 
-    async def audience_contacts(
-        self, audience: Audience, *, session_id: UUID | None
-    ) -> list[Contact]:
+    def _audience(self, audience: Audience, session_id: UUID | None) -> list[ColumnElement[bool]]:
         u = SchoolUserRow
-        stmt = select(u.id, u.email, u.full_name).where(
+        where: list[ColumnElement[bool]] = [
             u.tenant_id == self._tid,
             u.status == "active",
-            u.email.is_not(None),
             u.roles.overlap(sorted(audience.roles)),
-        )
+        ]
         if audience.class_ids:
             classes = sorted(audience.class_ids)
             students = select(EnrolmentRow.student_id).where(
@@ -324,7 +322,21 @@ class SqlCommunicationRepository:
                 ClassSubjectRow.teacher_id.is_not(None),
             )
             people = union(students, parents, homeroom, subject).subquery()
-            stmt = stmt.where(u.id.in_(select(people.c[0])))
+            where.append(u.id.in_(select(people.c[0])))
+        return where
+
+    async def audience_user_ids(self, audience: Audience, *, session_id: UUID | None) -> list[UUID]:
+        u = SchoolUserRow
+        stmt = select(u.id).where(*self._audience(audience, session_id)).order_by(u.id)
+        return list(await self._s.scalars(stmt))
+
+    async def audience_contacts(
+        self, audience: Audience, *, session_id: UUID | None
+    ) -> list[Contact]:
+        u = SchoolUserRow
+        stmt = select(u.id, u.email, u.full_name).where(
+            *self._audience(audience, session_id), u.email.is_not(None)
+        )
         rows = await self._s.execute(stmt.order_by(u.id))
         return [Contact(user_id=i, email=str(e), full_name=n) for i, e, n in rows.all()]
 
@@ -545,7 +557,34 @@ class SqlCommunicationRepository:
                     ),
                     set_={"title": n.title, "body": n.body, "created_at": n.created_at},
                 )
-            await self._s.execute(stmt)
+            # A refreshed message notice keeps its row; RETURNING gives the id that was stored.
+            stored = await self._s.scalar(stmt.returning(NotificationRow.id))
+            if stored is not None:
+                self._notified.append((self._tid, stored))
+
+    def take_notified(self) -> list[tuple[UUID, UUID]]:
+        taken, self._notified = self._notified, []
+        return taken
+
+    async def notifications_by_id(self, ids: list[UUID]) -> list[Notification]:
+        if not ids:
+            return []
+        n = NotificationRow
+        rows = await self._s.scalars(
+            select(n).where(n.tenant_id == self._tid, n.id.in_(ids)).order_by(n.created_at, n.id)
+        )
+        return [_notification(r) for r in rows]
+
+    async def unread_counts(self, user_ids: list[UUID]) -> dict[UUID, int]:
+        if not user_ids:
+            return {}
+        n = NotificationRow
+        rows = await self._s.execute(
+            select(n.user_id, func.count())
+            .where(n.tenant_id == self._tid, n.user_id.in_(user_ids), n.read_at.is_(None))
+            .group_by(n.user_id)
+        )
+        return {user_id: int(count) for user_id, count in rows.all()}
 
     async def notifications(
         self, user_id: UUID, *, unread_only: bool, cursor: str | None, limit: int

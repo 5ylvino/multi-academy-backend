@@ -196,6 +196,7 @@ on an error without a `code`, or if the director's session stops working.
 | POST/PUT | `/api/v1/announcements`, `/{id}`, `/{id}/withdraw`; GET `/announcements/manage` | `announcements:create` (teachers: their classes only; `announcements:school_wide` for everyone); urgent needs `emergency:send` |
 | GET/POST | `/api/v1/conversations`, `/{id}`, `/{id}/messages` | participants; `correspondence:manage` to start; `conversations:oversee` to review |
 | GET/POST | `/api/v1/notifications`, `/unread`, `/read` | the signed-in person |
+| PUT, DELETE | `/api/v1/me/push-devices`, `/{id}` | the signed-in person (school realm): the mobile app registers its Expo push token |
 | POST | `/api/v1/safeguarding/concerns`; GET `/safeguarding/my-reports` | `safeguarding:report` (every staff role) |
 | GET/POST | `/api/v1/safeguarding/concerns`, `/{id}`, `/{id}/notes`, `/referrals`, `/lead`, `/status`, `/counts` | `safeguarding:manage` (safeguarding leads) |
 | GET/PUT | `/api/v1/clinic/students/{id}/record` | the student, their guardians, or `clinic:manage` (nurse); staff views are logged |
@@ -337,6 +338,16 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
 - **Inbox**: each new message gives the other participants one notice per conversation (later
   messages refresh it rather than stacking up); opening the conversation clears it.
   `/notifications/unread` gives the badge counts for notices and announcements.
+- **Push notifications** (mobile app): the app registers its Expo push token with
+  `PUT /me/push-devices` at every start (the same token updates the same row) and removes it with
+  `DELETE /me/push-devices/{id}` when signing out. Every inbox notice is pushed to its person's
+  phones (`communication.notified`, published by the unit of work for each transaction that adds
+  notices), and each announcement once when it goes live (the worker claims due ones every
+  minute and publishes `communication.announcement_live`). A phone gets pushes only while the
+  sign-in that registered it is live and the account is active. Health and safeguarding notices
+  show a neutral line on the lock screen and message notices never show what was written. Expo's
+  receipts are checked every 15 minutes and gone phones dropped. Off unless
+  `MASMS_PUSH_PROVIDER=expo`; see [docs/external-services/expo-push.md](docs/external-services/expo-push.md).
 
 ## Safeguarding
 

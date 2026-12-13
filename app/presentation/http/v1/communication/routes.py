@@ -337,3 +337,44 @@ async def mark_read(
     body: MarkReadRequest, principal: SchoolPrincipal, uc: UseCasesDep
 ) -> MarkedResponse:
     return MarkedResponse(marked=await uc.conversations.mark_read(principal, body.ids))
+
+
+# ---- push notifications (mobile app) -------------------------------------------------------
+
+
+class PushDeviceRequest(ApiModel):
+    token: str = Field(
+        min_length=20,
+        max_length=255,
+        description="The Expo push token, e.g. 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]'.",
+    )
+    platform: str = Field(pattern="^(ios|android)$")
+    app_version: str | None = Field(default=None, max_length=32)
+    locale: str | None = Field(default=None, max_length=35)
+
+
+class PushDeviceResponse(ApiModel):
+    id: UUID
+
+
+@router.put("/me/push-devices", response_model=PushDeviceResponse)
+async def register_push_device(
+    body: PushDeviceRequest, principal: SchoolPrincipal, uc: UseCasesDep
+) -> PushDeviceResponse:
+    """Send this phone the person's notices and announcements. Call it at every app start: the
+    registration lasts as long as this sign-in, and a phone not seen for months is dropped. The
+    same token again updates the same registration."""
+    device = await uc.push_devices.register(
+        principal,
+        token=body.token,
+        platform=body.platform,
+        app_version=body.app_version,
+        locale=body.locale,
+    )
+    return PushDeviceResponse(id=device.id)
+
+
+@router.delete("/me/push-devices/{device_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_push_device(device_id: UUID, principal: SchoolPrincipal, uc: UseCasesDep) -> None:
+    """Stop notifications to this phone (the app calls it when signing out)."""
+    await uc.push_devices.unregister(principal, device_id)
