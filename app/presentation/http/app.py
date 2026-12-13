@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -19,6 +20,19 @@ from app.presentation.http.middleware import BodySizeLimitMiddleware, RequestCon
 from app.presentation.http.v1.router import api_router
 from app.presentation.http.v1.system.routes import router as system_router
 
+_log = structlog.get_logger(__name__)
+
+
+async def _warn_if_schema_behind(container: Container) -> None:
+    """Say at startup, not on some later request's 500, that migrations haven't been applied."""
+    try:
+        status = await container.schema_status()
+    except Exception as exc:  # the database being down is readiness's to report
+        _log.warning("schema_check_skipped", error=type(exc).__name__)
+        return
+    if status != "ok":
+        _log.error("schema_behind", detail=status)
+
 
 def create_app(settings: Settings | None = None, *, container: Container | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -27,6 +41,7 @@ def create_app(settings: Settings | None = None, *, container: Container | None 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.container = container or build_container(settings, role="api")
+        await _warn_if_schema_behind(app.state.container)
         try:
             yield
         finally:
