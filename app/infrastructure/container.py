@@ -38,6 +38,7 @@ from app.infrastructure.security.passwords import Argon2PasswordHasher
 from app.infrastructure.security.secret_box import AesGcmSecretBox, decode_key
 from app.infrastructure.security.secrets import CryptoSecretGenerator, HmacSecretHasher
 from app.infrastructure.security.tokens import JwtTokenService, generate_private_key_pem
+from app.infrastructure.security.update_signatures import CertificateSignatureVerifier
 from app.infrastructure.storage.local import LocalObjectStore
 from app.infrastructure.storage.s3 import S3ObjectStore
 from app.use_cases.academics.choices import SubjectChoices
@@ -45,6 +46,7 @@ from app.use_cases.academics.grade_levels import GradeLevels
 from app.use_cases.academics.promotion import Promotions
 from app.use_cases.academics.sections import Sections
 from app.use_cases.academics.structure import AcademicCalendar, ClassesAndSubjects, Enrolments
+from app.use_cases.app_updates.updates import AppUpdates
 from app.use_cases.assessment.conduct import Conduct
 from app.use_cases.assessment.gradebook import Gradebook
 from app.use_cases.assessment.notifications import SendReportCardEmails
@@ -294,6 +296,7 @@ class UseCases:
     spending: Spending
     push_devices: PushDevices
     push_maintenance: PushMaintenance
+    app_updates: AppUpdates
     inventory: Inventory
     payroll: Payroll
     announcements: Announcements
@@ -831,6 +834,19 @@ def build_container(
         ),
         push_devices=PushDevices(uow_factory=uow, clock=clock),
         push_maintenance=PushMaintenance(sender=push, uow_factory=uow, clock=clock),
+        app_updates=AppUpdates(
+            uow_factory=uow,
+            clock=clock,
+            store=object_store,
+            cache=cache,
+            limiter=limiter,
+            verifier=CertificateSignatureVerifier(settings.app_updates_certificate_pem),
+            publish_token=(
+                settings.app_updates_publish_token.get_secret_value()
+                if settings.app_updates_publish_token
+                else None
+            ),
+        ),
     )
 
     email = _email_sender(settings)

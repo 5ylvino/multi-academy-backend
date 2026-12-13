@@ -17,6 +17,7 @@ from app.domain.shared.ids import new_id
 from app.infrastructure.observability import request_context
 from app.infrastructure.persistence.models.system import AuditEventRow, OutboxEventRow
 from app.infrastructure.persistence.repositories.academics import SqlAcademicsRepository
+from app.infrastructure.persistence.repositories.app_updates import SqlAppUpdateRepository
 from app.infrastructure.persistence.repositories.assessment import SqlAssessmentRepository
 from app.infrastructure.persistence.repositories.attendance import SqlAttendanceRepository
 from app.infrastructure.persistence.repositories.audit import SqlAuditLogRepository
@@ -133,6 +134,7 @@ class SqlAlchemyUnitOfWork:
         self.payroll = SqlPayrollRepository(s, self._scope)
         self.communication = SqlCommunicationRepository(s, self._scope)
         self.push = SqlPushRepository(s, self._scope)
+        self.app_updates = SqlAppUpdateRepository(s)
         self.safeguarding = SqlSafeguardingRepository(s, self._scope)
         self.clinic = SqlClinicRepository(s, self._scope)
         self.gate = SqlGateRepository(s, self._scope)

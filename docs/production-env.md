@@ -55,6 +55,7 @@ Database URLs can be pasted as the host gives them (e.g. Neon's
 | --- | --- |
 | `MASMS_AI_TUTOR_PROVIDER=anthropic` + `MASMS_ANTHROPIC_API_KEY` | AI tutor; `none` keeps it off |
 | `MASMS_VIDEO_SEARCH_PROVIDER=youtube` + `MASMS_YOUTUBE_API_KEY` | Video picks for the tutor |
+| `MASMS_APP_UPDATES_CERTIFICATE_PEM` + `MASMS_APP_UPDATES_PUBLISH_TOKEN` | Over-the-air mobile app updates published by the mobile repo's CI ([app-updates.md](app-updates.md)) |
 | `MASMS_DATABASE_READ_URL` | Read replica for reports |
 | `MASMS_JWT_PREVIOUS_PUBLIC_KEYS` | Old public keys during a signing-key rotation |
 | `MASMS_PAYMENT_CALLBACK_URL`, `MASMS_PLATFORM_PAY_PAGE_URL` | Override the default return and pay pages |

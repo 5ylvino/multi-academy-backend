@@ -2,6 +2,7 @@
 
 from app.infrastructure.persistence.models import (
     academics,
+    app_updates,
     assessment,
     attendance,
     cbt,
@@ -32,6 +33,7 @@ from app.infrastructure.persistence.models import (
 
 __all__ = [
     "academics",
+    "app_updates",
     "assessment",
     "attendance",
     "cbt",

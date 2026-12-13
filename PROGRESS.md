@@ -4,7 +4,7 @@ The handover file for this repository. **Read it first in every session, and upd
 of every task** (what changed, what's next, any new decision). Keep it short and current: replace
 stale lines rather than appending history forever. Detailed history lives in git and in PR #1.
 
-Last updated: 13 Dec 2026. Push notifications for the new mobile app (migration `0046`, branch `feat/push-notifications`): phones register with `PUT /api/v1/me/push-devices`, and the worker sends inbox notices and live announcements through Expo, only while the sign-in that registered the phone is live. Earlier the same day: readiness and startup now say when the database is behind the code (migration `0045`, branch `fix/schema-behind-check`): the console's Search and social page failed with a 500 on a local database still at `0043`, because a website row from before `0044` couldn't be read. Earlier, 10 Dec 2026: Role-testing fixes (branch `fix/role-testing-bugs`): `GET /api/v1/users/lookup` lets each role search only the people its work needs (gate, clinic, safeguarding, messages, fees), safeguarding cases follow section limits, and Store items with no reorder level are never "low". Earlier, 1 Dec 2026: PR #1 is merged to `main` after a production review; the frontend
+Last updated: 13 Dec 2026. Self-hosted over-the-air updates for the mobile app (migration `0047`, branch `feat/app-updates`): the mobile repo's CI publishes signed manifests to `/api/v1/app-updates` and phones fetch them from this API, no EAS (guide: `docs/app-updates.md`). Earlier the same day: push notifications for the new mobile app (migration `0046`, branch `feat/push-notifications`): phones register with `PUT /api/v1/me/push-devices`, and the worker sends inbox notices and live announcements through Expo, only while the sign-in that registered the phone is live. Earlier the same day: readiness and startup now say when the database is behind the code (migration `0045`, branch `fix/schema-behind-check`): the console's Search and social page failed with a 500 on a local database still at `0043`, because a website row from before `0044` couldn't be read. Earlier, 10 Dec 2026: Role-testing fixes (branch `fix/role-testing-bugs`): `GET /api/v1/users/lookup` lets each role search only the people its work needs (gate, clinic, safeguarding, messages, fees), safeguarding cases follow section limits, and Store items with no reorder level are never "low". Earlier, 1 Dec 2026: PR #1 is merged to `main` after a production review; the frontend
 (web client PRs #10 and #11) is merged too. Enquiries (the website's "Book a demo" form) added. SEO for the school app's sign-in and register pages is managed in the owner console; each page is served by `GET /api/v1/school-app/pages/{slug}` as `{ data, seo }` (migrations `0043` and `0044`; the website's SEO was dropped). `.env.example` now lists every
 setting with a comment and works as is for a local run; migrations read `MASMS_MIGRATION_DATABASE_URL`
 from `.env` too. **The repo is now platform-api only, at the root** (moved out of `platform-api/` with
@@ -215,8 +215,11 @@ merge commit, so the commit ids below are still on `main`. platform-api is not d
 46. `0046` push notifications: `communication_push_devices` (Expo token per school, tied to the
     sign-in that registered it) and `communication_push_tickets` (receipts to check), both RLS;
     `communication_announcements.pushed_at` (existing rows set, so nothing old is sent)
+47. `0047` app updates: `app_updates` (signed manifests and rollbacks, stored verbatim) and
+    `app_update_assets` (content-addressed files); platform-level, no RLS; the app role may only
+    select and insert
 
-**Quality at last run (13 Dec 2026, `feat/push-notifications`):** 1025 tests pass, coverage 90%,
+**Quality at last run (13 Dec 2026, `feat/app-updates`):** 1059 tests pass, coverage 90%,
 ruff, mypy --strict and the 5 import-linter contracts clean; migrations up, down to base and up
 again, `alembic check` clean.
 
@@ -224,6 +227,20 @@ again, `alembic check` clean.
 session). Build it once locally: `docker compose up --build`.
 
 ## 5. In progress and next
+
+**Mobile app updates over the air (13 Dec 2026, branch `feat/app-updates`):** this API serves the
+Expo Updates protocol (v1) itself, so there is no EAS Update. `GET /app-updates/manifest` (public)
+serves the newest signed manifest or rollback directive for a platform and runtime version as
+`multipart/mixed` (JSON with an `expo-signature` header for JSON-only clients; 204 when there's
+nothing or the phone runs it already); `GET /app-updates/assets/{sha256}` serves files from the
+object store (`app-updates/<sha256>`, immutable). Publishing (`/assets/check`, `PUT /assets/{sha256}`
+up to 50 MB, `POST /app-updates`, `GET /app-updates`) needs `Authorization: Bearer
+MASMS_APP_UPDATES_PUBLISH_TOKEN`; the server checks every signature against
+`MASMS_APP_UPDATES_CERTIFICATE_PEM` before storing it and refuses manifests whose files aren't
+uploaded or whose asset URLs don't point at `/app-updates/assets/<their hash>`. Both settings
+unset means publishing answers 403 `updates_not_set_up`. Guide: `docs/app-updates.md`. Next
+(owner): generate the signing key in the mobile repo, set both settings on the server and the
+four GitHub secrets in the mobile repo.
 
 **Push notifications for the mobile app (13 Dec 2026, branch `feat/push-notifications`):**
 `PUT /api/v1/me/push-devices` registers a phone's Expo token for the signed-in person and the
@@ -401,6 +418,7 @@ The full plan is the Claude Doc "MA-SMS Rebuild Plan"
 
 | Decision | Why |
 | --- | --- |
+| Mobile app updates are served by this API (Expo Updates protocol), signed in the mobile repo's CI; the server only checks signatures | No EAS Update cost or account limits. The private key never reaches the server, so a leaked publish token or a broken-into server can't make phones run code; the server serves the manifest byte for byte as signed and, holding no key, answers "nothing new" with 204 instead of a signed directive |
 | Push goes through Expo's push service, and a phone's registration is tied to the sign-in that made it | The API holds no Apple or Google keys (they stay in the EAS project). Tying it to the session family means signing out, a password change or a school signing someone out stops pushes at once, even if the app never unregistered |
 | Push events carry notice ids, not text; health, safeguarding, message and payslip content never reaches a lock screen | The outbox never stores personal wording, and a phone left on a desk doesn't disclose a child's clinic visit or a private message |
 | Report cards are frozen JSON snapshots taken at release, versioned, never deleted | What a family was shown stays exactly as shown, even if scales, names or marks change later. A correction is a withdrawal with a reason and a new version, so the history is auditable |

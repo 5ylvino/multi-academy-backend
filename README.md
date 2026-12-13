@@ -197,6 +197,8 @@ on an error without a `code`, or if the director's session stops working.
 | GET/POST | `/api/v1/conversations`, `/{id}`, `/{id}/messages` | participants; `correspondence:manage` to start; `conversations:oversee` to review |
 | GET/POST | `/api/v1/notifications`, `/unread`, `/read` | the signed-in person |
 | PUT, DELETE | `/api/v1/me/push-devices`, `/{id}` | the signed-in person (school realm): the mobile app registers its Expo push token |
+| GET | `/api/v1/app-updates/manifest`, `/app-updates/assets/{sha256}` | public: the mobile app's over-the-air updates (Expo Updates protocol 1) |
+| GET/POST/PUT | `/api/v1/app-updates`, `/assets/check`, `/assets/{sha256}` | the publish token (the mobile repository's CI) |
 | POST | `/api/v1/safeguarding/concerns`; GET `/safeguarding/my-reports` | `safeguarding:report` (every staff role) |
 | GET/POST | `/api/v1/safeguarding/concerns`, `/{id}`, `/{id}/notes`, `/referrals`, `/lead`, `/status`, `/counts` | `safeguarding:manage` (safeguarding leads) |
 | GET/PUT | `/api/v1/clinic/students/{id}/record` | the student, their guardians, or `clinic:manage` (nurse); staff views are logged |
@@ -348,6 +350,11 @@ Errors are RFC 9457 problem documents with a stable `code` and the `request_id`.
   show a neutral line on the lock screen and message notices never show what was written. Expo's
   receipts are checked every 15 minutes and gone phones dropped. Off unless
   `MASMS_PUSH_PROVIDER=expo`; see [docs/external-services/expo-push.md](docs/external-services/expo-push.md).
+- **Mobile app updates** (over the air, self-hosted, no EAS): the mobile repository's CI signs
+  each update with the app's private key and publishes it here with the publish token; phones
+  fetch `GET /app-updates/manifest` on launch and refuse anything not signed by that key. Off
+  until `MASMS_APP_UPDATES_CERTIFICATE_PEM` and `MASMS_APP_UPDATES_PUBLISH_TOKEN` are set; see
+  [docs/app-updates.md](docs/app-updates.md).
 
 ## Safeguarding
 

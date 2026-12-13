@@ -16,7 +16,7 @@ from app.use_cases.shared.audit import changes
 
 USE_CASES = Path(__file__).resolve().parents[3] / "app" / "use_cases"
 _ACTION = re.compile(
-    r'"((?:identity|tenant|academics|attendance|finance|flag|plan|platform_user|school_user|audit|enquiry|seo)'
+    r'"((?:identity|tenant|academics|attendance|finance|flag|plan|platform_user|school_user|audit|enquiry|seo|app_updates)'
     r'\.[a-z_]+)"'
 )
 
@@ -29,6 +29,8 @@ def _actions_in_code() -> set[str]:
         found |= set(_ACTION.findall(path.read_text()))
     # Built from a command value: tenant.{suspend,reinstate,activate}
     found |= {"tenant.suspend", "tenant.reinstate", "tenant.activate"}
+    # Built from the kind: app_updates.{update,rollback}_published
+    found |= {"app_updates.update_published", "app_updates.rollback_published"}
     return found
 
 

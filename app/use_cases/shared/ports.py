@@ -10,6 +10,7 @@ from typing import Any, Protocol, Self
 from uuid import UUID
 
 from app.domain.academics.repositories import AcademicsRepository, SectionRepository
+from app.domain.app_updates.repositories import AppUpdateRepository
 from app.domain.assessment.repositories import AssessmentRepository
 from app.domain.attendance.repositories import AttendanceRepository
 from app.domain.cbt.repositories import CbtRepository
@@ -434,6 +435,9 @@ class UnitOfWork(Protocol):
     def push(self) -> PushRepository: ...
 
     @property
+    def app_updates(self) -> AppUpdateRepository: ...
+
+    @property
     def audit_log(self) -> AuditLogRepository: ...
 
     async def __aenter__(self) -> Self: ...
@@ -574,3 +578,12 @@ class PushSender(Protocol):
     async def receipts(self, ticket_ids: list[str]) -> dict[str, PushResult]:
         """Delivery results Expo has for these tickets; ids without a receipt yet are absent."""
         ...
+
+
+class UpdateSignatureVerifier(Protocol):
+    """Checks an app update's signature against the certificate built into the app."""
+
+    @property
+    def configured(self) -> bool: ...
+
+    def verify(self, body: str, signature: bytes) -> bool: ...

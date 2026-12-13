@@ -12,6 +12,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__
+from app.domain.app_updates.updates import MAX_ASSET_BYTES
 from app.infrastructure.config.settings import Settings, get_settings
 from app.infrastructure.container import Container, build_container
 from app.infrastructure.observability.logging import configure_logging
@@ -72,7 +73,12 @@ def create_app(settings: Settings | None = None, *, container: Container | None 
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
     app.add_middleware(
-        BodySizeLimitMiddleware, default_limit=2 * 1024 * 1024, upload_limit=6 * 1024 * 1024
+        BodySizeLimitMiddleware,
+        default_limit=2 * 1024 * 1024,
+        upload_limit=6 * 1024 * 1024,
+        # App update files (the JavaScript bundle is several MB), uploaded by CI with a token.
+        large_paths=("/api/v1/app-updates/assets/",),
+        large_limit=MAX_ASSET_BYTES + 1024,
     )
     app.add_middleware(
         RequestContextMiddleware,

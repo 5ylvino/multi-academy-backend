@@ -115,13 +115,24 @@ class BodySizeLimitMiddleware:
     """Refuse request bodies over a limit before anything buffers or spools them.
 
     Checks Content-Length up front and also counts streamed chunks, so chunked uploads can't
-    slip past. File uploads allow a little over the 5 MB file limit for the form fields.
+    slip past. File uploads allow a little over the 5 MB file limit for the form fields. A PUT to
+    one of ``large_paths`` (app update files, sent by CI with a token) may be up to ``large_limit``.
     """
 
-    def __init__(self, app: ASGIApp, *, default_limit: int, upload_limit: int) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        default_limit: int,
+        upload_limit: int,
+        large_paths: tuple[str, ...] = (),
+        large_limit: int = 0,
+    ) -> None:
         self.app = app
         self.default_limit = default_limit
         self.upload_limit = upload_limit
+        self.large_paths = large_paths
+        self.large_limit = large_limit
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -130,6 +141,12 @@ class BodySizeLimitMiddleware:
         headers = dict(scope["headers"])
         is_upload = headers.get(b"content-type", b"").startswith(b"multipart/form-data")
         limit = self.upload_limit if is_upload else self.default_limit
+        if (
+            self.large_paths
+            and scope.get("method") == "PUT"
+            and str(scope.get("path", "")).startswith(self.large_paths)
+        ):
+            limit = max(limit, self.large_limit)
         declared = headers.get(b"content-length")
         if declared is not None and declared.isdigit() and int(declared) > limit:
             await _too_large(send)
