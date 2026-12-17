@@ -29,6 +29,7 @@ from app.domain.identity.repositories import (
     GuardianRepository,
     InviteRepository,
     MfaRepository,
+    PeopleImportRepository,
     ProfileRepository,
     RefreshSessionRepository,
     UserRepository,
@@ -345,6 +346,9 @@ class UnitOfWork(Protocol):
     def profiles(self) -> ProfileRepository: ...
 
     @property
+    def people_imports(self) -> PeopleImportRepository: ...
+
+    @property
     def attendance(self) -> AttendanceRepository: ...
 
     @property
@@ -587,3 +591,47 @@ class UpdateSignatureVerifier(Protocol):
     def configured(self) -> bool: ...
 
     def verify(self, body: str, signature: bytes) -> bool: ...
+
+
+@dataclass(frozen=True, slots=True)
+class SheetRow:
+    #: The row's number in the sheet as the school sees it (1 is the first row).
+    number: int
+    cells: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class SheetTable:
+    """One sheet of a spreadsheet, as text: dates as ``YYYY-MM-DD``, whole numbers without
+    ``.0``, empty rows dropped."""
+
+    sheet: str
+    #: Every sheet in the file, so the school can pick another.
+    sheets: list[str]
+    header_row: int
+    headers: list[str]
+    rows: list[SheetRow]
+    #: True when the sheet had more rows than were read.
+    truncated: bool
+
+
+class SpreadsheetReader(Protocol):
+    """Reads Excel (.xlsx) and CSV files, and writes simple ones (templates, results)."""
+
+    def read(
+        self, data: bytes, *, filename: str, sheet: str | None, max_rows: int, max_columns: int
+    ) -> SheetTable:
+        """Raises ``ValidationFailed`` for a file it can't read, saying why."""
+        ...
+
+    def write(
+        self,
+        sheets: list[tuple[str, list[list[str]]]],
+        *,
+        fmt: str,
+        notes: list[str] | None = None,
+    ) -> bytes:
+        """Each sheet is a title and its rows (the first row is the header). ``fmt`` is
+        ``xlsx`` or ``csv`` (the first sheet only). ``notes`` go on a "How to fill this in"
+        sheet in xlsx."""
+        ...

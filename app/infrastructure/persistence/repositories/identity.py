@@ -16,6 +16,7 @@ from app.domain.identity.admission import AdmissionPattern, YearStyle
 from app.domain.identity.guardians import GuardianLink, Relationship
 from app.domain.identity.invite import UserInvite
 from app.domain.identity.mfa import TotpFactor
+from app.domain.identity.people_import import ImportKind, PeopleImportRecord
 from app.domain.identity.profile import Gender, PersonProfile
 from app.domain.identity.repositories import SectionFilter, SessionSummary
 from app.domain.identity.roles import Realm
@@ -33,6 +34,7 @@ from app.infrastructure.persistence.models.identity import (
     AdmissionSettingsRow,
     AuthSessionRow,
     GuardianLinkRow,
+    PeopleImportRow,
     PlatformMfaFactorRow,
     PlatformUserRow,
     SchoolMfaFactorRow,
@@ -211,6 +213,34 @@ class SqlUserRepository:
         )
         return {row[0]: row[1] for row in rows.all()}
 
+    async def school_users_by_emails(self, emails: set[str]) -> dict[str, UserAccount]:
+        if not emails or self._scope.tenant_id is None:
+            return {}
+        found: dict[str, UserAccount] = {}
+        wanted = sorted(emails)
+        for start in range(0, len(wanted), 1000):
+            rows = await self._s.scalars(
+                select(SchoolUserRow).where(
+                    SchoolUserRow.tenant_id == self._scope.tenant_id,
+                    SchoolUserRow.email.in_(wanted[start : start + 1000]),
+                )
+            )
+            for row in rows:
+                if row.email:
+                    found[row.email] = _school_to_domain(row)
+        return found
+
+    async def student_names(self) -> list[tuple[UUID, str]]:
+        if self._scope.tenant_id is None:
+            return []
+        rows = await self._s.execute(
+            select(SchoolUserRow.id, SchoolUserRow.full_name).where(
+                SchoolUserRow.tenant_id == self._scope.tenant_id,
+                SchoolUserRow.roles.contains(["student"]),
+            )
+        )
+        return [(row[0], row[1]) for row in rows.all()]
+
     async def school_users_with_roles(
         self, tenant_id: UUID, roles: frozenset[str]
     ) -> list[UserAccount]:
@@ -328,6 +358,57 @@ def _within(tenant_id: UUID, f: SectionFilter) -> ColumnElement[bool]:
         ),
     )
     return or_(in_section, whole_school_staff, student_here, guardian_here)
+
+
+class SqlPeopleImportRepository:
+    def __init__(self, session: AsyncSession, scope: ScopeState) -> None:
+        self._s = session
+        self._scope = scope
+
+    async def add(self, record: PeopleImportRecord) -> bool:
+        stmt = (
+            pg_insert(PeopleImportRow)
+            .values(
+                tenant_id=record.tenant_id,
+                id=record.id,
+                kind=record.kind.value,
+                created_by=record.created_by,
+                created_at=record.created_at,
+                file_name=record.file_name,
+                rows=record.rows,
+                people_created=record.people_created,
+                links_added=record.links_added,
+                enrolled=record.enrolled,
+            )
+            .on_conflict_do_nothing(index_elements=["tenant_id", "id"])
+            .returning(PeopleImportRow.id)
+        )
+        return (await self._s.scalar(stmt)) is not None
+
+    async def recent(self, limit: int) -> list[PeopleImportRecord]:
+        if self._scope.tenant_id is None:
+            return []
+        rows = await self._s.scalars(
+            select(PeopleImportRow)
+            .where(PeopleImportRow.tenant_id == self._scope.tenant_id)
+            .order_by(PeopleImportRow.created_at.desc(), PeopleImportRow.id)
+            .limit(limit)
+        )
+        return [
+            PeopleImportRecord(
+                tenant_id=r.tenant_id,
+                id=r.id,
+                kind=ImportKind(r.kind),
+                created_by=r.created_by,
+                created_at=r.created_at,
+                file_name=r.file_name,
+                rows=r.rows,
+                people_created=r.people_created,
+                links_added=r.links_added,
+                enrolled=r.enrolled,
+            )
+            for r in rows
+        ]
 
 
 class SqlInviteRepository:
@@ -750,6 +831,23 @@ class SqlProfileRepository:
                 SchoolUserProfileRow.admission_no == admission_no.strip().upper(),
             )
         )
+
+    async def users_by_admission_nos(self, admission_nos: set[str]) -> dict[str, UUID]:
+        if not admission_nos:
+            return {}
+        found: dict[str, UUID] = {}
+        wanted = sorted({n.strip().upper() for n in admission_nos})
+        for start in range(0, len(wanted), 1000):
+            rows = await self._s.execute(
+                select(SchoolUserProfileRow.admission_no, SchoolUserProfileRow.user_id).where(
+                    SchoolUserProfileRow.tenant_id == self._tid,
+                    SchoolUserProfileRow.admission_no.in_(wanted[start : start + 1000]),
+                )
+            )
+            for number, user_id in rows.all():
+                if number:
+                    found[number] = user_id
+        return found
 
     async def admission_pattern(self) -> AdmissionPattern:
         row = await self._s.get(AdmissionSettingsRow, self._tid)

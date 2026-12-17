@@ -39,6 +39,7 @@ from app.infrastructure.security.secret_box import AesGcmSecretBox, decode_key
 from app.infrastructure.security.secrets import CryptoSecretGenerator, HmacSecretHasher
 from app.infrastructure.security.tokens import JwtTokenService, generate_private_key_pem
 from app.infrastructure.security.update_signatures import CertificateSignatureVerifier
+from app.infrastructure.spreadsheets import OpenpyxlSpreadsheets
 from app.infrastructure.storage.local import LocalObjectStore
 from app.infrastructure.storage.s3 import S3ObjectStore
 from app.use_cases.academics.choices import SubjectChoices
@@ -120,6 +121,7 @@ from app.use_cases.identity.notifications import (
     SendPasswordResetEmail,
 )
 from app.use_cases.identity.people import PeopleRecords
+from app.use_cases.identity.people_import import PeopleImport
 from app.use_cases.identity.refresh_session import RefreshSessionUseCase
 from app.use_cases.identity.revocations import SessionRevocations
 from app.use_cases.identity.session_issuer import SessionIssuer
@@ -262,6 +264,7 @@ class UseCases:
     account_security: AccountSecurity
     revocations: SessionRevocations
     people: PeopleRecords
+    people_import: PeopleImport
     school_user_lifecycle: SchoolUserLifecycle
     dashboards: Dashboards
     documents: Documents
@@ -741,6 +744,14 @@ def build_container(
             hasher=hasher,
             secrets=secrets,
             revocations=revocations,
+        ),
+        people_import=PeopleImport(
+            uow_factory=uow,
+            clock=clock,
+            hasher=hasher,
+            secrets=secrets,
+            secret_hasher=secret_hasher,
+            spreadsheets=OpenpyxlSpreadsheets(),
         ),
         school_user_lifecycle=SchoolUserLifecycle(
             uow_factory=uow,

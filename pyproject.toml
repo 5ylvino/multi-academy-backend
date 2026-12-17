@@ -25,6 +25,8 @@ dependencies = [
   "httpx>=0.29.0",
   "reportlab>=4.2",
   "anthropic>=2.14.0",
+  "openpyxl>=3.1.5",
+  "defusedxml>=0.7.1",
 ]
 
 [dependency-groups]
@@ -38,6 +40,8 @@ dev = [
   "import-linter>=2.1",
   "pypdf>=5.1",
   "types-reportlab>=5.1.0.20261122",
+  "types-openpyxl>=3.1.5.20261216",
+  "types-defusedxml>=0.7.0.20260504",
 ]
 
 [build-system]
