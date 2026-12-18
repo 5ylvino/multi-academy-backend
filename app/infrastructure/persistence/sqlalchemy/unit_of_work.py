@@ -37,6 +37,7 @@ from app.infrastructure.persistence.repositories.identity import (
     SqlGuardianRepository,
     SqlInviteRepository,
     SqlMfaRepository,
+    SqlPeopleImportRepository,
     SqlProfileRepository,
     SqlRefreshSessionRepository,
     SqlSchoolMfaRepository,
@@ -120,6 +121,7 @@ class SqlAlchemyUnitOfWork:
         self.invites = SqlInviteRepository(s)
         self.guardians = SqlGuardianRepository(s, self._scope)
         self.profiles = SqlProfileRepository(s, self._scope)
+        self.people_imports = SqlPeopleImportRepository(s, self._scope)
         self.mfa = SqlMfaRepository(s)
         self.school_mfa = SqlSchoolMfaRepository(s, self._scope)
         self.attendance = SqlAttendanceRepository(s, self._scope)

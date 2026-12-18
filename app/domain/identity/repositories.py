@@ -11,6 +11,7 @@ from app.domain.identity.admission import AdmissionPattern
 from app.domain.identity.guardians import GuardianLink
 from app.domain.identity.invite import UserInvite
 from app.domain.identity.mfa import TotpFactor
+from app.domain.identity.people_import import PeopleImportRecord
 from app.domain.identity.profile import PersonProfile
 from app.domain.identity.session import RefreshSession
 from app.domain.identity.user import UserAccount
@@ -54,6 +55,14 @@ class UserRepository(Protocol):
         """Full names of school users in the current scope, for lists and exports."""
         ...
 
+    async def school_users_by_emails(self, emails: set[str]) -> dict[str, UserAccount]:
+        """School users in the current scope with any of these (normalised) emails."""
+        ...
+
+    async def student_names(self) -> list[tuple[UUID, str]]:
+        """Every student account in the current scope (any status), for spotting duplicates."""
+        ...
+
     async def school_users_with_roles(
         self, tenant_id: UUID, roles: frozenset[str]
     ) -> list[UserAccount]:
@@ -91,6 +100,11 @@ class ProfileRepository(Protocol):
 
     async def user_by_admission_no(self, admission_no: str) -> UUID | None: ...
 
+    async def users_by_admission_nos(self, admission_nos: set[str]) -> dict[str, UUID]:
+        """Who holds each of these (upper-cased) admission numbers; numbers nobody holds are
+        absent."""
+        ...
+
     async def next_admission_number(self, year: int) -> int:
         """Reserve the next number of a sequence (safe under concurrency). ``year`` is the
         pattern's counter key: the year, or 0 for a sequence that never restarts."""
@@ -107,6 +121,18 @@ class ProfileRepository(Protocol):
     async def admission_pattern(self) -> AdmissionPattern: ...
 
     async def save_admission_pattern(self, pattern: AdmissionPattern) -> None: ...
+
+
+class PeopleImportRepository(Protocol):
+    """Saved spreadsheet imports (tenant-scoped)."""
+
+    async def add(self, record: PeopleImportRecord) -> bool:
+        """False when an import with this id was already saved."""
+        ...
+
+    async def recent(self, limit: int) -> list[PeopleImportRecord]:
+        """Newest first."""
+        ...
 
 
 class InviteRepository(Protocol):

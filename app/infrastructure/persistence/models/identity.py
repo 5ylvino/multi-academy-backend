@@ -263,3 +263,26 @@ class GuardianLinkRow(Base):
         ),
         Index("ix_school_guardian_links_student", "tenant_id", "student_id"),
     )
+
+
+class PeopleImportRow(Base):
+    """A saved spreadsheet import of students, staff or parents (one row per import)."""
+
+    __tablename__ = "people_imports"
+
+    tenant_id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[UUID] = mapped_column(PgUUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    file_name: Mapped[str] = mapped_column(String(200))
+    rows: Mapped[int] = mapped_column(Integer)
+    people_created: Mapped[int] = mapped_column(Integer)
+    links_added: Mapped[int] = mapped_column(Integer)
+    enrolled: Mapped[int] = mapped_column(Integer)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="CASCADE"),
+        CheckConstraint("kind IN ('students', 'staff', 'parents')", name="kind_known"),
+        Index("ix_people_imports_created", "tenant_id", "created_at"),
+    )

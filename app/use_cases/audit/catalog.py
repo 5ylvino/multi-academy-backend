@@ -127,6 +127,7 @@ ACTIONS: MappingProxyType[str, ActionInfo] = MappingProxyType(
         "insights.comment_drafts_made": ActionInfo("Drafted report card comments with AI", _A),
         "people.record_changed": ActionInfo("Changed a person's school record", _P),
         "people.student_added": ActionInfo("Added a student", _P),
+        "people.imported": ActionInfo("Imported people from a spreadsheet", _P),
         "people.admission_pattern_changed": ActionInfo("Changed the admission-number pattern", _P),
         "privacy.consent_given": ActionInfo("Recorded a guardian's consent", _P),
         "privacy.consent_withdrawn": ActionInfo("Recorded a consent withdrawal", _P),

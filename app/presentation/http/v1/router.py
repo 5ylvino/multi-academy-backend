@@ -26,6 +26,7 @@ from app.presentation.http.v1.identity import (
     account_routes,
     guardian_routes,
     mfa_routes,
+    people_import_routes,
     people_routes,
     school_mfa_routes,
     users,
@@ -68,6 +69,8 @@ api_router.include_router(seo_routes.public_router)
 api_router.include_router(seo_routes.platform_router)
 api_router.include_router(users.router)
 api_router.include_router(guardian_routes.router)
+# Before people_routes, so /people/imports isn't read as /people/{user_id}.
+api_router.include_router(people_import_routes.router)
 api_router.include_router(people_routes.router)
 api_router.include_router(sections.router)
 api_router.include_router(grade_levels.router)
